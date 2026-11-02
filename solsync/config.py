@@ -78,6 +78,10 @@ class Config:
     max_downloads_per_run: int = 10
     max_daily_limit: int = 20
     theme: str = "harbor"
+    # Multi-device mode (MULTI_DEVICE.md). Empty url = this device works alone, as before.
+    shared_url: str = ""
+    shared_key: str = ""
+    shared_credential: str = "SolutionSync-Device"
     state_dir: Path = field(init=False)
     log_dir: Path = field(init=False)
 
@@ -172,6 +176,11 @@ def load_config(path: Path | None = None, root: Path | None = None) -> Config:
 
     ex = raw.get("exercism", {})
     hr = raw.get("hackerrank", {})
+    sh = raw.get("shared") or {}
+    if sh.get("url") and not str(sh["url"]).startswith("https://"):
+        raise ConfigError("shared.url must be the https:// address of your Supabase project")
+    if sh.get("url") and not sh.get("key"):
+        raise ConfigError("shared.key is missing (the project's publishable or anon key)")
     inbox = Path(hr.get("inbox", "inbox/hackerrank"))
     return Config(
         root=root,
@@ -185,4 +194,7 @@ def load_config(path: Path | None = None, root: Path | None = None) -> Config:
         max_downloads_per_run=int(raw.get("max_downloads_per_run", 10)),
         # cosmetic only: a missing or unknown value falls back instead of stopping the engine
         theme=raw.get("theme") if raw.get("theme") in THEMES else DEFAULT_THEME,
+        shared_url=str(sh.get("url") or "").rstrip("/"),
+        shared_key=str(sh.get("key") or ""),
+        shared_credential=str(sh.get("credential") or "SolutionSync-Device"),
     )

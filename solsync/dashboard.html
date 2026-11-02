@@ -125,6 +125,10 @@ button { font: inherit; color: inherit; }
 .state-off .flag { background: var(--buoy); }
 @keyframes wave { 50% { transform: scaleX(.55); } }
 .pennant small { color: var(--rail-ink-2); font-size: 13px; line-height: 1.4; }
+.sync-line { display: flex; align-items: center; gap: 6px; }
+.sync-line::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--foam); flex: none; }
+.sync-line.delayed::before, .sync-line.syncing::before { background: var(--brass); }
+.sync-line.offline::before { background: var(--buoy); }
 
 .main { min-width: 0; padding: 26px 34px 48px; display: grid; align-content: start; gap: 22px; }
 .pagehead { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
@@ -324,6 +328,18 @@ tbody tr.row:focus-visible td:first-child { box-shadow: inset 2px 0 0 var(--foam
 .facts { display: grid; grid-template-columns: max-content 1fr; gap: 8px 18px; margin: 0; font-size: 14px; }
 .facts dt { color: var(--ink-2); }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
+/* devices (multi-device mode) */
+.dev-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.dev-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 10px 0; border-top: 1px solid var(--line-2); }
+.dev-list li:first-child { border-top: 0; padding-top: 0; }
+.dev-list b { font: 600 15px/1.3 var(--f-num); }
+.dev-list small { grid-column: 1 / -1; color: var(--ink-3); font-size: 12.5px; }
+.dev-sub { margin: 16px 0 6px; font: 600 13px var(--f-num); color: var(--ink-2); }
+.rename { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.rename input { flex: 1 1 160px; min-height: 40px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--ink); font: inherit; font-size: 14px; }
+.rename input:hover { border-color: var(--mist); }
+.plain-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: 13.5px; }
+.plain-list time { font-family: var(--f-num); font-variant-numeric: tabular-nums; color: var(--ink-3); margin-right: 8px; }
 
 /* ---------- dialogs & toasts ---------- */
 dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink); padding: 0; box-shadow: 0 24px 60px -20px rgba(0, 0, 0, .45); max-width: min(520px, calc(100vw - 32px)); }
@@ -437,6 +453,7 @@ dialog.drawer { margin: 0 0 0 auto; height: 100vh; max-height: 100vh; width: min
     <div class="pennant state-off" id="pennant" role="status">
       <div class="pennant-row"><span class="flag"></span><span id="pennant-label">Loading…</span></div>
       <small id="pennant-sub"></small>
+      <small class="sync-line" id="sync-line" hidden></small>
     </div>
   </aside>
 
@@ -564,6 +581,10 @@ dialog.drawer { margin: 0 0 0 auto; height: 100vh; max-height: 100vh; width: min
             <div class="panel-head"><h2 id="auto-h">Automation</h2></div>
             <div class="panel-body" style="display:grid;gap:14px"><dl class="facts" id="auto-facts"></dl><div id="auto-actions"></div></div>
           </section>
+          <section class="panel" aria-labelledby="dev-h">
+            <div class="panel-head"><h2 id="dev-h">Devices</h2><span class="meta" id="dev-sync"></span></div>
+            <div class="panel-body" id="devices"></div>
+          </section>
         </div>
       </div>
     </section>
@@ -685,7 +706,7 @@ async function loadAll() {
 function renderAll() {
   renderPennant(); renderHeader(); renderRun();
   renderBulletin(); renderTide(); renderStations(); renderFigures(); renderHistory(); renderFeed();
-  renderSolutions(); fillSettings(false); renderAutomation();
+  renderSolutions(); fillSettings(false); renderAutomation(); renderDevices();
   $("#nav-sol-count").textContent = state.solutions.length || "";
 }
 
@@ -706,7 +727,11 @@ function renderPennant() {
   const s = automationState();
   $("#pennant").className = "pennant state-" + s.cls;
   $("#pennant-label").textContent = s.label; $("#pennant-sub").textContent = s.sub;
+  const sh = state.overview?.shared || {}, line = $("#sync-line");
+  line.hidden = !sh.enabled;
+  if (sh.enabled) { line.className = "sync-line " + sh.state; line.textContent = SYNC_LABEL[sh.state] + (sh.me ? ` · ${sh.me}` : ""); }
 }
+const SYNC_LABEL = { synced: "Synced", syncing: "Syncing", delayed: "Delayed", offline: "Offline" };
 function busy() { const o = state.overview; return !!(o && (o.job?.state === "running" || o.automation.running)); }
 function renderHeader() {
   const o = state.overview, box = $("#page-actions"); box.replaceChildren();
@@ -798,6 +823,9 @@ function conditions() {
   if (t.state === "Disabled") notes.push("automation is paused");
   if (t.configured === false) notes.push("no scheduled task is installed");
   if (!o.automation.uploads_enabled) notes.push("uploads are turned off in config.json");
+  const sync = o.shared || {};
+  if (sync.enabled && (sync.state === "offline" || sync.state === "delayed"))
+    notes.push(`shared service ${sync.state === "offline" ? "offline" : "not answering"}: this device will not upload until it reconnects` + (sync.last_ok ? ` (last synced ${when(sync.last_ok)})` : ""));
   if (notes.length) return { cls: "caution", title: "Caution · needs a look", detail: notes.join(" · ") };
   const ch = checks.map(([, x]) => x.time).sort().pop();
   return { cls: "fair", title: "Fair conditions · everything checked out",
@@ -1059,7 +1087,7 @@ $("#save-btn").onclick = async () => {
     if (!await confirmBox("Save an unusually high limit?", `${value} new files a day is higher than usual. Your queue empties faster and your GitHub activity grows quickly.`, "Save anyway")) return;
     confirm = true;
   }
-  const r = await API("/api/settings", { method: "POST", body: JSON.stringify({ daily_limit: value, confirm }) });
+  const r = await API("/api/settings", { method: "POST", body: JSON.stringify({ daily_limit: value, confirm, version: state.overview.shared?.settings_version }) });
   if (!r.data.ok) { setMsg(r.data.message || "Saving failed; the previous limit is still in use.", "err"); toast("Settings not saved.", false); return; }
   editing = false; await loadAll(); fillSettings(true); syncButtons();
   setMsg(`Saved. The limit is now ${r.data.daily_limit} per day, for the dashboard and the scheduled task.`, "ok");
@@ -1073,6 +1101,53 @@ function renderAutomation() {
   $("#auto-actions").replaceChildren(t.configured ? el("button", { class: "btn", onclick: () => toggleAutomation(t.state === "Disabled" ? "resume" : "pause") },
     icon(t.state === "Disabled" ? "play" : "pause"), t.state === "Disabled" ? "Resume automation" : "Pause automation")
     : el("p", { class: "muted", style: "margin:0" }, "Install the daily task with scripts\\install_task.ps1 (see the README)."));
+}
+
+// ---------------------------------------------------------------- devices (multi-device mode)
+function deviceActivity(d) {   // from the device's real last check-in, never assumed
+  if (!d.last_seen) return ["Never connected", "info"];
+  const mins = (Date.now() - new Date(d.last_seen)) / 60000;
+  return mins < 2 ? ["Active now", "success"] : mins < 26 * 60 ? [`Seen ${when(d.last_seen)}`, "info"]
+    : [`Not seen since ${fmt(d.last_seen, { month: "short", day: "numeric" })}`, "warning"];
+}
+function renderDevices() {
+  const o = state.overview, sh = o.shared || {}, box = $("#devices"), q = o.quota;
+  if (box.contains(document.activeElement)) return;   // don't redraw under someone renaming
+  if (!sh.enabled) {
+    $("#dev-sync").textContent = "";
+    box.replaceChildren(el("p", { class: "help", style: "margin:0" }, "This PC works on its own. To run SolutionSync on a second PC with one shared history and daily limit, see MULTI_DEVICE.md."));
+    return;
+  }
+  $("#dev-sync").replaceChildren(chip(sh.state === "synced" ? "success" : sh.state === "offline" ? "warning" : "info", SYNC_LABEL[sh.state]));
+  const live = sh.state === "synced" || sh.state === "syncing";
+  const parts = [el("p", { class: "help", style: "margin:0 0 12px" }, live
+    ? `${sh.message}${sh.run ? "; other devices wait for it to finish" : ""}. Shared quota: ${q.used_today} of ${q.limit} used today, by all devices together.`
+    : `${sh.message}. ${sh.last_ok ? "Last synced " + when(sh.last_ok) + "." : "Never synced."} This device will not upload until the shared service answers; scans still work.`)];
+  if (sh.devices) {
+    parts.push(el("ul", { class: "dev-list" }, ...sh.devices.map(d => {
+      const [act, cls] = deviceActivity(d);
+      return el("li", {}, el("b", {}, d.name + (d.me ? " (this device)" : "")), chip(cls, act),
+        el("small", {}, `Last run ${d.last_run_at ? when(d.last_run_at) + (d.last_run_status ? " · " + d.last_run_status : "") : "never"} · `
+          + `${d.uploads_total} upload${d.uploads_total === 1 ? "" : "s"}${d.last_upload ? ", last " + when(d.last_upload) : ""} · version ${d.app_version || "unknown"}`));
+    })));
+    const others = sh.claims.filter(c => !c.me);
+    if (sh.claims.length) parts.push(el("h3", { class: "dev-sub" }, "In progress"),
+      el("ul", { class: "plain-list" }, ...sh.claims.map(c => el("li", {}, `${c.item_key} · ${c.device} (${c.status})`))),
+      ...(others.length ? [el("p", { class: "help", style: "margin:6px 0 0" }, "Another device is uploading these, so this device leaves them alone until it finishes.")] : []));
+    if (sh.recent?.length) parts.push(el("h3", { class: "dev-sub" }, "Recent uploads"),
+      el("ul", { class: "plain-list" }, ...sh.recent.slice(0, 6).map(r => el("li", {}, el("time", {}, when(r.ts)), `${r.item_key} · ${r.device}`))));
+    const inp = el("input", { id: "dev-name", value: sh.me, maxlength: "60", "aria-label": "Name of this device" });
+    const msg = el("div", { class: "field-msg", role: "status" });
+    parts.push(el("h3", { class: "dev-sub" }, "This device's name"),
+      el("form", { class: "rename", onsubmit: async e => {
+        e.preventDefault();
+        const r = await API("/api/device", { method: "POST", body: JSON.stringify({ name: inp.value }) }).catch(() => ({ data: {} }));
+        inp.blur();
+        if (r.data.ok) { toast(`This device is now called ${r.data.name}.`); await loadAll(); }
+        else { msg.className = "field-msg err"; msg.textContent = r.data.message || "The dashboard server could not be reached."; }
+      } }, inp, el("button", { class: "btn", type: "submit" }, "Rename")), msg);
+  }
+  box.replaceChildren(...parts);
 }
 
 // ---------------------------------------------------------------- theme

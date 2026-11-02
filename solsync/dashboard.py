@@ -116,8 +116,55 @@ def set_automation(paused: bool) -> tuple[bool, str]:
     return True, "Automation paused" if paused else "Automation resumed"
 
 
-def solutions(cfg, ledger: Ledger) -> list[dict]:
-    pending = {b["item_key"] for p in cfg.repos for b in ledger.open_batches(p)}
+_shared_cache: dict[str, dict] = {}
+SHARED_TTL = 5          # seconds; overview and solutions requests arrive together
+DELAYED_AFTER = 600     # a failure within 10 minutes of the last success reads "Delayed", not "Offline"
+
+
+def shared_view(cfg, ledger: Ledger) -> tuple[dict | None, dict]:
+    """(shared state, sync status) for the dashboard. Shared mode off: (None, {"enabled": False}).
+
+    The state is the live answer from the shared service, or, while it can't be reached, the
+    last confirmed snapshot (sync["stale"] is then True and the page says so).
+    """
+    if not cfg.shared_url:
+        return None, {"enabled": False}
+    from .shared import SharedError, apply_settings, make_shared
+    c = _shared_cache.setdefault(str(cfg.root), {"at": 0.0, "state": None, "error": "",
+                                                 "last_ok": ledger.get_meta("shared:last_ok", "")})
+    if time.monotonic() - c["at"] > SHARED_TTL:
+        c["at"] = time.monotonic()
+        try:
+            st = make_shared(cfg).state()
+            apply_settings(cfg, st["settings"])   # also refuses a device pointed at other repositories
+            c.update(state=st, error="", last_ok=manila_now().isoformat(timespec="seconds"))
+            ledger.set_meta("shared:snapshot", json.dumps(st))
+            ledger.set_meta("shared:last_ok", c["last_ok"])
+        except SharedError as exc:
+            c.update(state=None, error=str(exc))
+    st, stale = c["state"], c["state"] is None
+    if stale:
+        snap = ledger.get_meta("shared:snapshot", "")
+        st = json.loads(snap) if snap else None
+    if st:
+        try:
+            apply_settings(cfg, st["settings"])   # cfg is re-read from config.json on every request
+        except SharedError:
+            pass
+    if not stale:
+        state = "syncing" if st.get("run") else "synced"
+        message = f"{st['run']['device']} is running a sync" if st.get("run") else "Connected and up to date"
+    else:
+        recent = c["last_ok"] and (manila_now() - datetime.fromisoformat(c["last_ok"])).total_seconds() < DELAYED_AFTER
+        state, message = ("delayed" if recent else "offline"), c["error"]
+    return st, {"enabled": True, "state": state, "message": message, "last_ok": c["last_ok"], "stale": stale}
+
+
+def solutions(cfg, ledger: Ledger, shared_state: dict | None = None) -> list[dict]:
+    if cfg.shared_url:   # this device's unfinished uploads, as the shared service last confirmed them
+        pending = {c["item_key"] for c in (shared_state or {}).get("claims", []) if c["me"]}
+    else:
+        pending = {b["item_key"] for p in cfg.repos for b in ledger.open_batches(p)}
     checks = {p: json.loads(ledger.get_meta(f"check:{p}", "null")) for p in cfg.repos}
     rows = []
     for r in ledger.db.execute("SELECT * FROM items ORDER BY platform, title"):
@@ -153,10 +200,26 @@ def daily_history(ledger: Ledger, days: int, today: datetime | None = None) -> l
             for d in (end - timedelta(days=i) for i in range(days - 1, -1, -1))]
 
 
-def overview(cfg, ledger: Ledger, rows: list[dict]) -> dict:
+def overview(cfg, ledger: Ledger, rows: list[dict], shared_state: dict | None = None,
+             sync: dict | None = None) -> dict:
     today = manila_day()
-    used = ledger.used_on(today)
-    verified = ledger.verified_on(today)
+    sync = sync or {"enabled": False}
+    st = shared_state if sync["enabled"] else None
+    if st and st["day"] != today and sync.get("stale"):
+        st = None   # yesterday's snapshot says nothing about today's shared count
+    if sync["enabled"]:
+        used, verified = (st["used_today"], st["verified_today"]) if st else (0, 0)
+        today_uploads = st["today_uploads"] if st else []
+        end = datetime.fromisoformat(st["day"]).date() if st else manila_now().astimezone(MANILA).date()
+        hist = (st or {}).get("history", {})
+        history = [{"day": str(d), "verified": hist.get(str(d), 0)}
+                   for d in (end - timedelta(days=i) for i in range(13, -1, -1))]
+    else:
+        used, verified = ledger.used_on(today), ledger.verified_on(today)
+        today_uploads = [dict(r) for r in ledger.db.execute(
+            "SELECT updated_at AS ts, platform, item_key, file_path FROM uploads"
+            " WHERE day=? AND status='verified' ORDER BY updated_at", (today,))]
+        history = daily_history(ledger, 14)
     counts = {s: sum(r["github_status"] == s for r in rows)
               for s in (PUBLISHED, MISSING, PENDING, FAILED, UNVERIFIED)}
     task = task_info()
@@ -176,17 +239,20 @@ def overview(cfg, ledger: Ledger, rows: list[dict]) -> dict:
                   "in_progress_today": used - verified, "used_today": used,
                   "remaining": max(0, cfg.daily_limit - used), "day": today,
                   "next_reset": next_reset()},
-        "today_uploads": [dict(r) for r in ledger.db.execute(
-            "SELECT updated_at AS ts, platform, item_key, file_path FROM uploads"
-            " WHERE day=? AND status='verified' ORDER BY updated_at", (today,))],
-        "history": daily_history(ledger, 14),
+        "today_uploads": today_uploads,
+        "history": history,
         "recent": ledger.events(8),
         "last_scan": ledger.get_meta("last_scan", ""),
-        "last_upload": ledger.get_meta("last_success", ""),
+        "last_upload": ((st or {}).get("recent") or [{}])[0].get("ts", "") if sync["enabled"]
+                       else ledger.get_meta("last_success", ""),
         "automation": {"state": state, "task": task, "running": run,
                        "uploads_enabled": cfg.uploads_enabled},
         "checks": {p: json.loads(ledger.get_meta(f"check:{p}", "null")) for p in cfg.repos},
         "theme": cfg.theme,
+        "shared": {**sync, **({
+            "me": st["device"]["name"], "devices": st["devices"], "run": st.get("run"),
+            "claims": st["claims"], "recent": st["recent"], "settings_version": st["settings"]["version"],
+            "settings_by": st["settings"].get("updated_by")} if st else {})},
     }
 
 
@@ -294,10 +360,11 @@ def make_handler(root: Path, jobs: JobRunner, port: int):
                 return self._send(500, {"error": f"config.json problem: {exc}"})
             try:
                 if path == "/api/overview":
-                    rows = solutions(cfg, ledger)
-                    return self._send(200, {**overview(cfg, ledger, rows), "job": jobs.job})
+                    st, sync = shared_view(cfg, ledger)
+                    rows = solutions(cfg, ledger, st)
+                    return self._send(200, {**overview(cfg, ledger, rows, st, sync), "job": jobs.job})
                 if path == "/api/solutions":
-                    return self._send(200, solutions(cfg, ledger))
+                    return self._send(200, solutions(cfg, ledger, shared_view(cfg, ledger)[0]))
                 if path == "/api/events":
                     return self._send(200, ledger.events(500))
                 return self._send(404, {"error": "not found"})
@@ -317,6 +384,8 @@ def make_handler(root: Path, jobs: JobRunner, port: int):
                 return self._send(202 if ok else 409, {"ok": ok, "message": msg, "job": jobs.job})
             if path == "/api/settings":
                 return self._settings(body)
+            if path == "/api/device":
+                return self._rename(body)
             if path == "/api/automation":
                 ok, msg = set_automation(body.get("action") == "pause")
                 cfg, ledger = self._data()
@@ -340,6 +409,8 @@ def make_handler(root: Path, jobs: JobRunner, port: int):
                         and value > HIGH_LIMIT_WARNING and not body.get("confirm"):
                     return self._send(409, {"ok": False, "needs_confirm": True, "message":
                                             f"{value} files per day is unusually high. Confirm to save."})
+                if cfg.shared_url:
+                    return self._shared_limit(cfg, ledger, value, body.get("version"))
                 try:
                     new = save_daily_limit(value, root / "config.json")
                 except ConfigError as exc:
@@ -350,6 +421,55 @@ def make_handler(root: Path, jobs: JobRunner, port: int):
                 ledger.event("settings", "success",
                              f"Daily upload limit changed from {cfg.daily_limit} to {new}")
                 return self._send(200, {"ok": True, "daily_limit": new})
+            finally:
+                ledger.close()
+
+        def _shared_error(self, exc, what: str) -> None:
+            text = str(exc)
+            if "(HTTP 400)" in text:   # the database rejected the value; its message says why
+                return self._send(400, {"ok": False, "message": f"{text.split('): ', 1)[-1]}; {what}"})
+            return self._send(503, {"ok": False, "message": f"{text}; {what}"})
+
+        def _shared_limit(self, cfg, ledger, value, version) -> None:
+            """Multi-device mode: the limit lives in the shared database, for every device."""
+            from .shared import SharedError, make_shared
+            if isinstance(value, bool) or not isinstance(value, int):
+                return self._send(400, {"ok": False, "message": "Daily upload limit must be a whole number "
+                                        "(no decimals or text)."})
+            try:
+                sh = make_shared(cfg)
+                cur = sh.hello(__version__)["settings"]
+                r = sh.set_limit(value, version if isinstance(version, int) else cur["version"])
+            except SharedError as exc:
+                return self._shared_error(exc, "the shared limit was not changed")
+            if not r["ok"]:
+                s = r["settings"]
+                return self._send(409, {"ok": False, "message": (
+                    f"The limit was just changed on {s.get('updated_by') or 'another device'} (it is now "
+                    f"{s['daily_limit']}). Nothing was saved; check the value and save again.")})
+            new = r["settings"]["daily_limit"]
+            try:   # keep the local file in step, for if multi-device mode is ever turned off
+                save_daily_limit(new, root / "config.json")
+            except (ConfigError, OSError, ValueError):
+                pass
+            _shared_cache.get(str(cfg.root), {})["at"] = 0.0
+            ledger.event("settings", "success",
+                         f"Shared daily upload limit changed from {cur['daily_limit']} to {new} (all devices)")
+            return self._send(200, {"ok": True, "daily_limit": new})
+
+        def _rename(self, body: dict) -> None:
+            from .shared import SharedError, make_shared
+            cfg, ledger = self._data()
+            try:
+                if not cfg.shared_url:
+                    return self._send(400, {"ok": False, "message": "multi-device mode is off"})
+                try:
+                    name = make_shared(cfg).rename(str(body.get("name") or ""))["name"]
+                except SharedError as exc:
+                    return self._shared_error(exc, "the name was not changed")
+                _shared_cache.get(str(cfg.root), {})["at"] = 0.0
+                ledger.event("settings", "success", f"This device is now called {name}")
+                return self._send(200, {"ok": True, "name": name})
             finally:
                 ledger.close()
 

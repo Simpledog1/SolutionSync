@@ -14,6 +14,8 @@ SolutionSyncAutomation/
     credentials.py         reads the Exercism token from Windows Credential Manager
     matching.py            already-uploaded detection, safe names, static validation
     gitsync.py             every Git command the tool runs (and nothing destructive)
+    shared.py              optional multi-device mode: HTTPS client for the shared database
+  shared/schema.sql        the shared database (Supabase/PostgreSQL): tables, functions, permissions
   scripts/                 install/uninstall the scheduled task
   tests/                   unit + end-to-end tests on throwaway Git repos
   state/  logs/  inbox/    private runtime data (git-ignored)
@@ -67,3 +69,28 @@ scripts/build_desktop.ps1  build: private venv -> PyInstaller -> zip -> installe
 - **Lifecycle.** On start the app asks `/api/ping` on port 8765: a SolutionSync server for the
   same data folder is reused; anything else makes it serve on a free port. A named mutex allows
   one window. On close it stops only its own server, and waits for its own running job.
+
+## Multi-device mode (optional)
+
+See [MULTI_DEVICE.md](MULTI_DEVICE.md) for setup. With a `"shared"` section in `config.json`:
+
+- **The shared database is the authority for counting.** `Ledger` sends the quota and
+  upload-batch calls (`reserve`, `set_batch`, `open_batches`, `move_batch_to_day`) to
+  PostgreSQL functions (`shared/schema.sql`) instead of the local SQLite `uploads` table.
+  Scan results, events and other local data stay in SQLite.
+- **One reservation at a time, everywhere.** `solsync_reserve` takes a transaction-scoped
+  advisory lock, expires stale claims, refuses a solution another device is uploading,
+  checks the quota for the server's Manila day and inserts the claim, all in one
+  transaction. The batch id comes from the device, so a repeated call after a lost reply is
+  harmless.
+- **One live run at a time.** A run takes a 90-minute lease (`run_lease`) before uploading
+  and releases it at the end. This keeps two PCs from pushing to the same repository at once,
+  which would make the second push fail. Reservations require the caller to hold the lease.
+- **Fail closed.** Any unconfirmed shared call raises `SharedError`. Live runs then stop
+  before uploading, and there is no local fallback. Scans continue locally.
+- **Recovery stays GitHub-first.** A device reconciles its own unfinished batches against
+  `git ls-remote`/`fetch` exactly as before. A claim that expired while it was away is cleaned
+  up locally, and never counted twice.
+- **Access control.** Tables live in a private schema with Row Level Security on. Devices
+  call `SECURITY DEFINER` functions with a per-device token, and only its SHA-256 is stored.
+  Admin functions are not granted to the API roles.

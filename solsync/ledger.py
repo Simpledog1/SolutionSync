@@ -64,19 +64,28 @@ def _now() -> str:
 
 
 class Ledger:
-    def __init__(self, db_path: Path):
+    """Local SQLite state. With `shared` (multi-device mode) the quota and upload batches
+    live in the shared database instead: every method below that counts, reserves or
+    changes an upload asks it, and raises SharedError rather than guess when it can't."""
+
+    def __init__(self, db_path: Path, shared=None, run_id: str | None = None):
         db_path.parent.mkdir(parents=True, exist_ok=True)
         # isolation_level=None: we manage transactions ourselves with BEGIN IMMEDIATE.
         self.db = sqlite3.connect(db_path, timeout=30, isolation_level=None)
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.executescript(SCHEMA)
+        self.shared, self.run_id = shared, run_id
+        self.refusal = ""                   # why the last reserve() said no, for the run report
+        self._status: dict[str, str] = {}   # shared mode: batch -> last status the server confirmed
 
     def close(self) -> None:
         self.db.close()
 
     # ---- quota -------------------------------------------------------------
     def used_on(self, day: str) -> int:
+        if self.shared:   # the server's own Manila day, not this PC's clock
+            return self.shared.hello("")["used_today"]
         q = f"SELECT COUNT(*) FROM uploads WHERE day=? AND status IN {COUNTING}"
         return self.db.execute(q, (day,)).fetchone()[0]
 
@@ -85,8 +94,24 @@ class Ledger:
         """Atomically reserve quota for all files of one exercise.
 
         files = [(repo_path, sha256), ...]. Returns a batch id, or None if the
-        whole exercise does not fit in today's remaining quota.
+        whole exercise does not fit in today's remaining quota (or, shared, if another
+        device is already uploading it).
         """
+        self.refusal = "daily quota reached; queued for a later day"
+        if self.shared:
+            from .shared import SharedError
+            batch = uuid.uuid4().hex
+            r = self.shared.reserve(self.run_id, batch, platform, item_key, files)
+            if r.get("ok"):
+                self._status[batch] = "reserved"
+                return batch
+            if r.get("reason") == "claimed":
+                self.refusal = (f"{r.get('device')} is already uploading this solution "
+                                f"({r.get('status')}); this device leaves it alone")
+                return None
+            if r.get("reason") == "quota":
+                return None
+            raise SharedError(f"shared service refused the reservation: {r.get('reason')}")
         self.db.execute("BEGIN IMMEDIATE")  # blocks other writers until COMMIT
         try:
             if self.used_on(day) + len(files) > limit:
@@ -106,6 +131,8 @@ class Ledger:
 
     def move_batch_to_day(self, batch: str, day: str, limit: int) -> bool:
         """Charge an unpushed batch to `day` (used when retrying on a later day)."""
+        if self.shared:
+            return bool(self.shared.move_batch(batch).get("ok"))
         self.db.execute("BEGIN IMMEDIATE")
         try:
             rows = self.db.execute("SELECT day FROM uploads WHERE batch_id=?", (batch,)).fetchall()
@@ -125,12 +152,39 @@ class Ledger:
 
     def set_batch(self, batch: str, status: str, commit_sha: str | None = None,
                   error: str | None = None) -> None:
+        if self.shared:
+            from .shared import SharedError
+            r = self.shared.update_batch(batch, status, commit_sha, error)
+            self._status[batch] = r.get("status", status)
+            if not r.get("ok"):
+                raise SharedError(f"shared service kept this upload as '{r.get('status')}' "
+                                  f"({r.get('reason', 'refused')}); nothing more is done with it")
+            return
         self.db.execute(
             "UPDATE uploads SET status=?, commit_sha=COALESCE(?, commit_sha), error=?,"
             " updated_at=? WHERE batch_id=?", (status, commit_sha, error, _now(), batch))
 
+    def batch_status(self, batch: str) -> str | None:
+        if self.shared:
+            return self._status.get(batch)
+        row = self.db.execute("SELECT status FROM uploads WHERE batch_id=?", (batch,)).fetchone()
+        return row[0] if row else None
+
+    def claimed_elsewhere(self) -> dict[str, str]:
+        """Shared mode: solutions another device is uploading right now -> why they are skipped."""
+        if not self.shared:
+            return {}
+        return {c["item_key"]: f"{c['device']} is already uploading this solution ({c['status']})"
+                for c in self.shared.state()["claims"] if not c["me"]}
+
     def open_batches(self, platform: str) -> list[dict]:
         """Batches that were started but not yet verified on GitHub."""
+        if self.shared:   # only this device's: only it has the local commit
+            batches = [b for b in self.shared.open_batches() if b["platform"] == platform]
+            for b in batches:
+                b["files"] = [tuple(f) for f in b["files"]]
+                self._status[b["batch_id"]] = b["status"]
+            return batches
         rows = self.db.execute(
             "SELECT * FROM uploads WHERE platform=? AND status IN ('reserved','committed')"
             " ORDER BY id", (platform,)).fetchall()
@@ -167,6 +221,8 @@ class Ledger:
         return cur.rowcount > 0
 
     def verified_on(self, day: str) -> int:
+        if self.shared:
+            return self.shared.state()["verified_today"]
         q = "SELECT COUNT(*) FROM uploads WHERE day=? AND status='verified'"
         return self.db.execute(q, (day,)).fetchone()[0]
 

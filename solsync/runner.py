@@ -114,8 +114,28 @@ def reconcile(cfg: Config, repo: RepoConfig, ledger: Ledger, today: str) -> list
     if not batches:
         return []
     log.info("%s: reconciling %d unfinished upload(s)", repo.platform, len(batches))
+    problems: list[str] = []
     for b in batches:
         paths = [p for p, _ in b["files"]]
+        if b["status"] == "failed":
+            # Shared mode: this device's claim ran out while it was away, so another device may
+            # have taken the solution over. GitHub decides what is true.
+            # A claim only expires 90 minutes after its run started, and runs stop after 60, so this
+            # device cannot have pushed it; if the file is on GitHub, another device uploaded it.
+            gitsync.git(repo.path, "fetch", "--quiet", "origin",
+                        f"refs/heads/{repo.branch}:refs/remotes/origin/{repo.branch}")
+            on_github = gitsync.git(repo.path, "ls-tree", "--name-only",
+                                    f"refs/remotes/origin/{repo.branch}", "--", paths[0])
+            if on_github:
+                gitsync.unstage_and_remove(repo.path, dict(b["files"]))   # only our uncommitted leftovers
+                ledger.set_batch(b["batch_id"], "failed", error="claim expired; already on GitHub")
+            elif gitsync.git(repo.path, "ls-tree", "--name-only", "HEAD", "--", paths[0]):
+                problems.append(f"{b['item_key']}: a local commit was made for an upload whose claim "
+                                "expired; it is not pushed (see MULTI_DEVICE.md, troubleshooting)")
+            else:
+                gitsync.unstage_and_remove(repo.path, dict(b["files"]))
+                ledger.set_batch(b["batch_id"], "failed", error="claim expired; local files cleaned up")
+            continue
         if not b["commit_sha"]:
             # Crashed after reserving quota but before recording a commit.
             in_head = gitsync.git(repo.path, "ls-tree", "--name-only", "HEAD", "--", paths[0])
@@ -137,7 +157,7 @@ def reconcile(cfg: Config, repo: RepoConfig, ledger: Ledger, today: str) -> list
             ledger.set_batch(b["batch_id"], "verified")  # pushed earlier; state was not saved
         elif not gitsync.is_ancestor(repo.path, b["commit_sha"], f"refs/heads/{repo.branch}"):
             ledger.set_batch(b["batch_id"], "failed", error="commit no longer on the branch")
-    return push_pending(cfg, repo, ledger, today)
+    return problems + push_pending(cfg, repo, ledger, today)
 
 
 def commit_message(title: str, url: str | None) -> str:
@@ -160,7 +180,7 @@ def upload(cfg: Config, repo: RepoConfig, ledger: Ledger, c: Candidate, today: s
     hashes = {rel: sha256(c.files[name]) for name, rel in pairs}
     batch = ledger.reserve(today, cfg.daily_limit, c.platform, c.key, list(hashes.items()))
     if not batch:
-        c.status = DEFERRED
+        c.status, c.note = DEFERRED, ledger.refusal
         return
     created: dict[str, str] = {}
     try:
@@ -180,8 +200,7 @@ def upload(cfg: Config, repo: RepoConfig, ledger: Ledger, c: Candidate, today: s
     ledger.set_batch(batch, "committed", commit_sha=sha)
     log.info("Committed %s as %s", c.key, sha[:7])
     problems = push_pending(cfg, repo, ledger, today)
-    rows = ledger.db.execute("SELECT status FROM uploads WHERE batch_id=?", (batch,)).fetchall()
-    if rows and rows[0][0] == "verified":
+    if ledger.batch_status(batch) == "verified":
         c.status, c.note = UPLOADED, f"commit {sha[:7]} verified on GitHub"
     else:
         c.status, c.note = UPLOAD_FAILED, "; ".join(problems) or "push not verified"
@@ -288,32 +307,63 @@ def run(cfg: Config, dry_run: bool) -> tuple[int, dict]:
 
 
 def _run_locked(cfg: Config, live: bool, today: str, summary: dict) -> int:
-    ledger = Ledger(cfg.state_dir / "solsync.db")
-    try:
-        st = {p: PlatformState() for p in PLATFORMS}
-        log.info("Run %s started (%s), Manila day %s", summary["run_id"], summary["mode"], today)
-
-        # The task also starts at sign-in and unlock; once today's uploads are done (and
-        # nothing is unfinished) there is no work, so skip the platform requests entirely.
-        unfinished = any(ledger.open_batches(p) for p in PLATFORMS)
-        if live and not unfinished and ledger.used_on(today) >= cfg.daily_limit:
-            summary["status"] = "success"
-            summary["note"] = "today's upload limit is already used; nothing to do"
-            summary["quota"] = {"limit": cfg.daily_limit, "used_today": ledger.used_on(today),
-                                "remaining_today": 0}
-            return EXIT_OK
-
-        op = "sync" if live else "scan"
-        marker = cfg.state_dir / "current_run.json"  # lets the dashboard show "running"
-        marker.write_text(json.dumps({"pid": os.getpid(), "run_id": summary["run_id"],
-                                      "mode": summary["mode"], "started": summary["started"]}))
-        ledger.event(op, "info", f"{op.capitalize()} started ({summary['mode']})")
+    shared, lease = None, False
+    if cfg.shared_url:
+        from . import __version__
+        from .shared import SharedError, apply_settings, make_shared
         try:
-            return _work(cfg, live, today, summary, ledger, st, op)
-        finally:
-            marker.unlink(missing_ok=True)
+            shared = make_shared(cfg)
+            hello = shared.hello(__version__)
+            apply_settings(cfg, hello["settings"])        # shared limit and repositories
+            today = summary["manila_day"] = hello["day"]  # the server's Manila day, not this PC's clock
+            summary["device"] = hello["device"]["name"]
+        except SharedError as exc:
+            if live:   # never upload on this device's own counters
+                raise SharedError(f"{exc}; no uploads were attempted") from None
+            shared = None
+            summary["note"] = f"shared service unavailable ({exc}); this scan shows this device's data only"
+        if live:
+            got = shared.acquire_run(summary["run_id"])
+            if not got["ok"]:
+                summary["status"] = (f"skipped: {got['device']} is running a sync right now "
+                                     f"(its lease ends {got['until'][:16]} UTC)")
+                return EXIT_LOCKED
+            lease = True
+    ledger = Ledger(cfg.state_dir / "solsync.db", shared=shared, run_id=summary["run_id"])
+    try:
+        return _run_with_ledger(cfg, live, today, summary, ledger)
     finally:
         ledger.close()
+        if lease:
+            try:
+                shared.release_run(summary["run_id"], str(summary.get("status") or "failed"))
+            except SharedError as exc:   # the lease simply expires on its own
+                log.warning("Could not release the shared run lease: %s", exc)
+
+
+def _run_with_ledger(cfg: Config, live: bool, today: str, summary: dict, ledger: Ledger) -> int:
+    st = {p: PlatformState() for p in PLATFORMS}
+    log.info("Run %s started (%s), Manila day %s", summary["run_id"], summary["mode"], today)
+
+    # The task also starts at sign-in and unlock; once today's uploads are done (and
+    # nothing is unfinished) there is no work, so skip the platform requests entirely.
+    unfinished = any(ledger.open_batches(p) for p in PLATFORMS)
+    if live and not unfinished and ledger.used_on(today) >= cfg.daily_limit:
+        summary["status"] = "success"
+        summary["note"] = "today's upload limit is already used; nothing to do"
+        summary["quota"] = {"limit": cfg.daily_limit, "used_today": ledger.used_on(today),
+                            "remaining_today": 0}
+        return EXIT_OK
+
+    op = "sync" if live else "scan"
+    marker = cfg.state_dir / "current_run.json"  # lets the dashboard show "running"
+    marker.write_text(json.dumps({"pid": os.getpid(), "run_id": summary["run_id"],
+                                  "mode": summary["mode"], "started": summary["started"]}))
+    ledger.event(op, "info", f"{op.capitalize()} started ({summary['mode']})")
+    try:
+        return _work(cfg, live, today, summary, ledger, st, op)
+    finally:
+        marker.unlink(missing_ok=True)
 
 
 def _work(cfg: Config, live: bool, today: str, summary: dict, ledger: Ledger,
@@ -360,11 +410,14 @@ def _work(cfg: Config, live: bool, today: str, summary: dict, ledger: Ledger,
 
     # 3. Compare with GitHub; download source only for unmatched ones.
     open_keys = {b["item_key"] for p in PLATFORMS for b in ledger.open_batches(p)}
+    elsewhere = ledger.claimed_elsewhere()   # shared mode: another device is uploading these
     for p in PLATFORMS:
         s, repo = st[p], cfg.repos[p]
         s.candidates = [c for c in s.candidates if c.key not in open_keys]
         for c in s.candidates:
             classify(c, s.remote_files, repo.language_dirs)
+            if c.key in elsewhere and c.status in (ELIGIBLE, NEEDS_SOURCE):
+                c.status, c.note = DEFERRED, elsewhere[c.key]
         if p == "exercism":
             fetch_sources(cfg, ledger, client, s.candidates, s, save=live)
             for c in s.candidates:

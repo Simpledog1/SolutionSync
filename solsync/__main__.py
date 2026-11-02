@@ -7,6 +7,11 @@
   reset-item KEY let a failed item be retried now (e.g. exercism:python/bob)
   inspect-export show the structure of your HackerRank export (no code or values)
   dashboard      open the local web dashboard (http://127.0.0.1:8765)
+
+  multi-device mode (MULTI_DEVICE.md):
+  shared status       connection, devices, shared quota and settings
+  shared migrate      copy this device's local upload history to the shared database
+  shared rename NAME  rename this device
 """
 from __future__ import annotations
 
@@ -94,6 +99,82 @@ def inspect_export(cfg) -> int:
     return runner.EXIT_OK
 
 
+def shared_command(cfg, action: str, name: str | None) -> int:
+    """py -m solsync shared status | migrate | rename NAME"""
+    import sqlite3
+    from datetime import datetime
+
+    from . import __version__
+    from .shared import SharedError, make_shared, shared_repos
+    if not cfg.shared_url:
+        print('Multi-device mode is off: config.json has no "shared" section. See MULTI_DEVICE.md.')
+        return runner.EXIT_PARTIAL
+    try:
+        sh = make_shared(cfg)
+        hello = sh.hello(__version__)
+        if action == "rename":
+            if not name:
+                print("Usage: py -m solsync shared rename \"Laptop\"")
+                return runner.EXIT_FAILED
+            print(f"This device is now called {sh.rename(name)['name']}.")
+            return runner.EXIT_OK
+        if action == "migrate":
+            db = cfg.state_dir / "solsync.db"
+            if not db.exists():
+                print("No local history to copy (this device has never uploaded). Nothing to do.")
+                return runner.EXIT_OK
+            backup = db.with_name(f"solsync-before-migration-{datetime.now():%Y%m%d-%H%M%S}.db")
+            src, dst = sqlite3.connect(db), sqlite3.connect(backup)
+            try:
+                src.backup(dst)   # consistent copy even while the dashboard is open
+            finally:
+                src.close()
+                dst.close()
+            print(f"Backup of the local database: {backup}")
+            con = sqlite3.connect(db)
+            con.row_factory = sqlite3.Row
+            rows = [dict(r) for r in con.execute(
+                "SELECT batch_id, day, platform, item_key, file_path, sha256, commit_sha, status, error,"
+                " created_at, updated_at FROM uploads ORDER BY id")]
+            local = {s: n for s, n in con.execute("SELECT status, COUNT(*) FROM uploads GROUP BY status")}
+            con.close()
+            result = {"inserted": 0, "totals": {}}
+            for i in range(0, max(len(rows), 1), 500):   # small requests; re-running inserts nothing twice
+                r = sh.import_rows(rows[i:i + 500], cfg.daily_limit, cfg.max_daily_limit, shared_repos(cfg))
+                result["inserted"] += r["inserted"]
+                result["totals"], settings = r["totals"], r["settings"]
+            print(f"Copied {result['inserted']} new file record(s) "
+                  f"({len(rows) - result['inserted']} were already there).")
+            print("Check, by status:   local   shared (this device)")
+            ok = True
+            for s in sorted(set(local) | set(result["totals"])):
+                theirs = result["totals"].get(s, 0)
+                ok &= theirs >= local.get(s, 0)
+                print(f"  {s:<18}{local.get(s, 0):>6}   {theirs:>6}")
+            print(f"Shared daily limit: {settings['daily_limit']} (max {settings['max_daily_limit']})")
+            print("Verified: every local record is in the shared database." if ok else
+                  "WARNING: some local records are missing from the shared database; run migrate again.")
+            print("The local database was not changed or deleted.")
+            return runner.EXIT_OK if ok else runner.EXIT_PARTIAL
+        st = sh.state()
+        s = st["settings"]
+        print(f"Connected to {cfg.shared_url} as '{hello['device']['name']}'.")
+        print(f"Manila day {st['day']}: {st['used_today']}/{s['daily_limit']} files used by all devices")
+        if st.get("run"):
+            print(f"Sync running now on {st['run']['device']} (lease until {st['run']['until'][:16]} UTC)")
+        print("Devices:")
+        for d in st["devices"]:
+            print(f"  {d['name']}{' (this device)' if d['me'] else ''}: last seen {(d['last_seen'] or 'never')[:16]}, "
+                  f"last run {(d['last_run_at'] or 'never')[:16]} {d['last_run_status'] or ''}, "
+                  f"{d['uploads_total']} upload(s), version {d['app_version'] or '?'}")
+        for c in st["claims"]:
+            print(f"  in progress: {c['item_key']} on {c['device']} ({c['status']})")
+        return runner.EXIT_OK
+    except SharedError as exc:
+        print(f"Shared service: {exc}")
+        return runner.EXIT_FAILED
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="py -m solsync", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -108,6 +189,9 @@ def main(argv: list[str] | None = None) -> int:
     dash = sub.add_parser("dashboard")
     dash.add_argument("--port", type=int, default=8765)
     dash.add_argument("--no-browser", action="store_true")
+    sh = sub.add_parser("shared")
+    sh.add_argument("action", choices=["status", "migrate", "rename"])
+    sh.add_argument("name", nargs="?")
     args = parser.parse_args(argv)
 
     try:
@@ -146,16 +230,41 @@ def main(argv: list[str] | None = None) -> int:
         for p, s in st.items():
             print(f"[{p}] platform: {s.access} ({len(s.candidates)} completed found)")
             ok &= s.access.startswith("ok")
+        if cfg.shared_url:
+            from . import __version__
+            from .shared import SharedError, apply_settings, make_shared
+            try:
+                hello = make_shared(cfg).hello(__version__)
+                apply_settings(cfg, hello["settings"])
+                print(f"[shared] ok: connected as '{hello['device']['name']}', "
+                      f"{hello['used_today']}/{hello['settings']['daily_limit']} used today by all devices")
+            except SharedError as exc:
+                print(f"[shared] {exc}")
+                ok = False
         return runner.EXIT_OK if ok else runner.EXIT_PARTIAL
 
-    ledger = Ledger(cfg.state_dir / "solsync.db")
+    if args.cmd == "shared":
+        return shared_command(cfg, args.action, args.name)
+
+    shared = None
+    if args.cmd == "status" and cfg.shared_url:
+        from . import __version__
+        from .shared import SharedError, apply_settings, make_shared
+        try:
+            shared = make_shared(cfg)
+            apply_settings(cfg, shared.hello(__version__)["settings"])
+        except SharedError as exc:
+            shared = None
+            print(f"Shared service: {exc}. Showing this device's own records only.")
+    ledger = Ledger(cfg.state_dir / "solsync.db", shared=shared)
     try:
         if args.cmd == "reset-item":
             found = ledger.reset_item(args.key)
             print("Reset." if found else f"No item named {args.key}")
             return runner.EXIT_OK if found else runner.EXIT_PARTIAL
         today = manila_day()
-        print(f"Manila day {today}: {ledger.used_on(today)}/{cfg.daily_limit} files used")
+        print(f"Manila day {today}: {ledger.used_on(today)}/{cfg.daily_limit} files used"
+              + (" (shared by all devices)" if shared else ""))
         print(f"Next platform in rotation: {ledger.get_meta('next_platform', 'hackerrank')}")
         print(f"Last successful upload: {ledger.get_meta('last_success', 'never')}")
         for p in runner.PLATFORMS:

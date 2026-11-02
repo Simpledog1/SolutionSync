@@ -9,6 +9,7 @@ a = Analysis(
         ("solsync/hackerrank_sections.json", "solsync"),
         ("config.example.json", "."),
         ("scripts/install_task.ps1", "scripts"),   # lets desktop-only users schedule the app
+        ("shared/schema.sql", "shared"),            # multi-device setup (MULTI_DEVICE.md)
     ],
     hiddenimports=["webview.platforms.edgechromium", "webview.platforms.winforms"],
     excludes=["tkinter", "unittest", "pydoc"],

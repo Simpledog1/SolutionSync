@@ -555,6 +555,16 @@ scheduling and building it yourself are covered in **[DESKTOP.md](DESKTOP.md)**.
 
 ---
 
+### 6.5 Two PCs (optional)
+
+Want SolutionSync on a laptop too, for when the home PC is off? **Multi-device mode** lets
+both PCs run independently with **one shared upload history and one shared daily limit**,
+coordinated through a free Supabase database. Neither PC ever uploads what the other already
+published, and a PC that can't reach the shared database simply doesn't upload.
+Setup, laptop installation and security are explained step by step in
+**[MULTI_DEVICE.md](MULTI_DEVICE.md)**. Without it, nothing changes: one PC works exactly as
+described in this guide.
+
 ## 7. Daily use and the daily limit
 
 ### A normal day
@@ -620,6 +630,7 @@ again, so **no restart is needed** after a change.
 | `exercism.api_base` | Exercism API address; leave as is | `https://api.exercism.org` | | `config.json` |
 | `hackerrank.inbox` | Folder for your HackerRank export (relative to the SolutionSync folder, or a full path) | `inbox/hackerrank` | A folder path | `config.json` |
 | `theme` | Dashboard color theme (not in the template until you pick one) | `harbor` | `harbor`, `midnight`, `paper`, `forest`; anything else means `harbor` | Dashboard → Settings → Theme |
+| `shared.url`, `shared.key` | Optional multi-device mode: your Supabase project address and its publishable key ([MULTI_DEVICE.md](MULTI_DEVICE.md)). While set, the daily limit is the shared one | not set (one PC) | an `https://` address and the publishable/anon key, never the secret key | `config.json` |
 
 Advanced: the environment variable `SOLSYNC_HOME` makes SolutionSync use a different folder
 for `config.json`, `state`, `logs` and `inbox` (see [DESKTOP.md](DESKTOP.md#first-launch-where-your-data-lives)).
@@ -961,6 +972,10 @@ HackerRank: there is no login. Just download a fresh export.
 **Can I use a time zone other than the Philippines?**
 Not through a setting. The daily count always uses Asia/Manila time. The scheduled time
 uses your PC's clock.
+
+**Can I use it on two PCs?**
+Yes, with the optional multi-device mode: both PCs share one history and one daily limit.
+See [MULTI_DEVICE.md](MULTI_DEVICE.md).
 
 **Does it work on macOS or Linux?**
 No. It relies on Windows Credential Manager and Task Scheduler.

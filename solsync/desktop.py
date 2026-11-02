@@ -26,7 +26,7 @@ from .config import ConfigError, data_root, load_config, location_file
 
 APP = "SolutionSync"
 PORT = 8765
-CLI_COMMANDS = {"run", "status", "check", "reset-item", "inspect-export"}
+CLI_COMMANDS = {"run", "status", "check", "reset-item", "inspect-export", "shared"}
 
 
 def message(text: str, error: bool = True) -> None:

@@ -1,6 +1,6 @@
 # Troubleshooting
 
-See also [DESKTOP.md](DESKTOP.md#troubleshooting) for the desktop app.
+See also [DESKTOP.md](DESKTOP.md#troubleshooting) for the desktop app and [MULTI_DEVICE.md](MULTI_DEVICE.md#11-troubleshooting) for two PCs.
 
 Start with these two commands. They show what went wrong without changing anything.
 

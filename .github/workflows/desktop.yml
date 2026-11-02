@@ -10,7 +10,7 @@ on:
     branches: [main]
     paths: ["solsync/**", "desktop_app.py", "SolutionSync.spec", "installer/**", "assets/**",
             "scripts/build_desktop.ps1", "requirements-desktop.txt", "config.example.json",
-            ".github/workflows/desktop.yml"]
+            "shared/**", "tests/**", ".github/workflows/desktop.yml"]
 
 permissions:
   contents: write   # needed only by the release step on tags
@@ -28,6 +28,19 @@ jobs:
           git config --global user.name "ci"
           git config --global user.email "ci@example.com"
           python -m unittest discover -s tests -t .
+      - name: Multi-device tests (throwaway PostgreSQL)
+        # the runner image ships PostgreSQL; a temporary cluster is created and thrown away
+        shell: pwsh
+        run: |
+          $pg = "$env:RUNNER_TEMP\pgdata"
+          & "$env:PGBIN\initdb.exe" -D $pg -U postgres -A trust -E UTF8 --no-locale | Out-Null
+          & "$env:PGBIN\pg_ctl.exe" -D $pg -o "-p 55432 -c listen_addresses=127.0.0.1" -l "$env:RUNNER_TEMP\pg.log" start -w
+          python -m pip install --quiet pg8000
+          $env:SOLSYNC_TEST_PG = "postgres@127.0.0.1:55432"
+          $env:SOLSYNC_TEST_PG_BIN = $env:PGBIN
+          python -m unittest tests.test_shared -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:PGBIN\pg_ctl.exe" -D $pg stop
       - name: Install Inno Setup
         run: choco install innosetup --no-progress -y
       - name: Build
