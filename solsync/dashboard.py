@@ -32,22 +32,28 @@ TASK_NAME = "SolutionSync Daily"
 HIGH_LIMIT_WARNING = 8   # saving more than this asks for confirmation first
 PAGE = Path(__file__).with_name("dashboard.html")
 
-PUBLISHED, MISSING, PENDING, FAILED, UNVERIFIED = (
-    "Published", "Missing", "Pending", "Failed", "Unable to Verify")
+PUBLISHED, READY, NEEDS_YOU, PENDING, FAILED, UNVERIFIED = (
+    "Published", "Ready to publish", "Needs you", "Pending", "Failed", "Unable to Verify")
+STATUSES = (PUBLISHED, READY, NEEDS_YOU, PENDING, FAILED, UNVERIFIED)
 FAILED_STATES = {"upload_failed", "retrieval_failed", "missing_source"}
 PUBLISHED_STATES = {"already_present", "uploaded_verified"}
+# Not on GitHub yet, and the engine uploads these by itself as the daily limit allows.
+# Everything else that is not on GitHub (review, conflict, ambiguous match) waits for you.
+READY_STATES = {"eligible", "deferred_quota", "needs_source"}
 
 
 # ---------------------------------------------------------------- data
 def github_status(item_status: str, pending: bool, check: dict | None) -> str:
-    """Publication status for one solution. Never "Missing" without a successful remote check."""
+    """Publication status for one solution. Never "not on GitHub" without a successful remote check."""
     if pending:
         return PENDING
     if item_status in FAILED_STATES:
         return FAILED
     if not check or not check.get("repo_ok"):
         return UNVERIFIED  # GitHub unreachable, auth failed, or never checked
-    return PUBLISHED if item_status in PUBLISHED_STATES else MISSING
+    if item_status in PUBLISHED_STATES:
+        return PUBLISHED
+    return READY if item_status in READY_STATES else NEEDS_YOU
 
 
 def next_reset(now: datetime | None = None) -> str:
@@ -184,12 +190,32 @@ def shared_view(cfg, ledger: Ledger) -> tuple[dict | None, dict]:
     return st, {"enabled": True, "state": state, "message": message, "last_ok": c["last_ok"], "stale": stale}
 
 
+def _local_tree(path: Path) -> tuple[set[str], set[str]]:
+    """Every file and folder in a local repository, as "a/b/c" paths (one walk, not one
+    stat per solution: that cost ~0.2 s per request at 1,500 solutions)."""
+    files: set[str] = set()
+    dirs: set[str] = set()
+    for here, subdirs, names in os.walk(path):
+        subdirs[:] = [d for d in subdirs if d != ".git"]
+        rel = os.path.relpath(here, path).replace(os.sep, "/")
+        prefix = "" if rel == "." else rel + "/"
+        dirs.update(_fold(prefix + d) for d in subdirs)
+        files.update(_fold(prefix + n) for n in names)
+    return files, dirs
+
+
+def _fold(path: str) -> str:
+    """Windows paths ignore letter case."""
+    return path.lower() if os.name == "nt" else path
+
+
 def solutions(cfg, ledger: Ledger, shared_state: dict | None = None) -> list[dict]:
     if cfg.shared_url:   # this device's unfinished uploads, as the shared service last confirmed them
         pending = {c["item_key"] for c in (shared_state or {}).get("claims", []) if c["me"]}
     else:
         pending = {b["item_key"] for p in cfg.repos for b in ledger.open_batches(p)}
     checks = {p: json.loads(ledger.get_meta(f"check:{p}", "null")) for p in cfg.repos}
+    trees = {p: _local_tree(r.path) for p, r in cfg.repos.items()}
     rows = []
     for r in ledger.db.execute("SELECT * FROM items ORDER BY platform, title"):
         repo = cfg.repos.get(r["platform"])
@@ -197,18 +223,19 @@ def solutions(cfg, ledger: Ledger, shared_state: dict | None = None) -> list[dic
             continue
         status = github_status(r["status"] or "", r["item_key"] in pending, checks.get(r["platform"]))
         dests = [d for d in (r["dest"] or "").split(";") if d]
-        local = [repo.path / d for d in dests]
+        files, dirs = trees[r["platform"]]
+        local = [os.path.join(repo.path, d.replace("/", os.sep)) for d in dests]
         remote = repo.remote_url.removesuffix(".git").rstrip("/")
         link = None
         if status == PUBLISHED and dests:
-            kind = "tree" if local[0].is_dir() else "blob"
+            kind = "tree" if _fold(dests[0]) in dirs else "blob"
             link = f"{remote}/{kind}/{repo.branch}/{urllib.parse.quote(dests[0])}"
         rows.append({
             "key": r["item_key"], "platform": r["platform"], "title": r["title"],
             "language": r["language"], "github_status": status, "engine_status": r["status"],
-            "local_status": ("Present" if local and all(p.exists() for p in local)
+            "local_status": ("Present" if dests and all(_fold(d) in files or _fold(d) in dirs for d in dests)
                              else "Not in local copy" if dests else "Unknown"),
-            "local_paths": [str(p) for p in local], "remote_paths": dests,
+            "local_paths": local, "remote_paths": dests,
             "repository": remote, "github_url": link, "last_checked": r["last_seen"],
             "note": r["note"] or "", "source_url": r["url"] or "", "evidence": r["evidence"] or "",
         })
@@ -291,8 +318,7 @@ def overview(cfg, ledger: Ledger, rows: list[dict], shared_state: dict | None = 
             "SELECT updated_at AS ts, platform, item_key, file_path FROM uploads"
             " WHERE day=? AND status='verified' ORDER BY updated_at", (today,))]
         history = daily_history(ledger, 14)
-    counts = {s: sum(r["github_status"] == s for r in rows)
-              for s in (PUBLISHED, MISSING, PENDING, FAILED, UNVERIFIED)}
+    counts = {s: sum(r["github_status"] == s for r in rows) for s in STATUSES}
     task = task_info()
     run = current_run(cfg.state_dir)
     if run:
@@ -320,6 +346,11 @@ def overview(cfg, ledger: Ledger, rows: list[dict], shared_state: dict | None = 
                        "uploads_enabled": cfg.uploads_enabled},
         "checks": {p: json.loads(ledger.get_meta(f"check:{p}", "null")) for p in cfg.repos},
         "platforms": {p: platforms.display_name(p) for p in platforms.ORDER if p in cfg.repos},
+        "statuses": list(STATUSES),
+        # where a first upload would land, so a new user can check the layout before it happens
+        "examples": {p: platforms.get(p).example_path(r) for p, r in cfg.repos.items()},
+        "repositories": {p: r.remote_url.strip().removesuffix(".git").rstrip("/").removeprefix("https://github.com/")
+                         for p, r in cfg.repos.items()},
         "theme": cfg.theme,
         "setup": setup_steps(cfg, ledger, task),
         "shared": {**sync, **({
@@ -387,6 +418,10 @@ def make_handler(root: Path, jobs: JobRunner, port: int):
     allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
     class Handler(BaseHTTPRequestHandler):
+        # Headers and body go out as separate writes; with Nagle's algorithm on, Windows' delayed
+        # ACK held the body back about 200 ms on every request.
+        disable_nagle_algorithm = True
+
         def log_message(self, *args):  # keep the console quiet
             pass
 
@@ -394,6 +429,7 @@ def make_handler(root: Path, jobs: JobRunner, port: int):
             data = body if isinstance(body, bytes) else json.dumps(body).encode()
             self.send_response(code)
             self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.end_headers()

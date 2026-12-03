@@ -1,6 +1,7 @@
 # Dashboard design proposal
 
-**Status:** the low-risk fixes in part 2 are built. Part 3 waits for the owner's approval.
+**Status:** parts 2 and 3 are built. In part 3 the paused pennant reads "No scheduled runs
+until you resume · last ran …", because the scheduled task does not record when it was paused.
 
 Inputs: the existing design system ([DESIGN.md](../../DESIGN.md), [PRODUCT.md](../../PRODUCT.md)),
 an audit of the running dashboard on a fresh install, [design references](DESIGN_REFERENCES.md),
@@ -40,7 +41,7 @@ The setup checklist is tested (`SetupChecklistTests`) and never carries the Exer
 (only whether the Credential Manager entry exists). It disappears as soon as anything has been
 discovered, so an established installation with a broken repository still gets the Storm banner.
 
-## 3. Proposed next (needs approval)
+## 3. Next steps (built)
 
 Ordered by value for risk. None adds a dependency or a build step.
 
