@@ -9,9 +9,11 @@ SolutionSync/
     config.py              loads config.json; Manila date helper
     ledger.py              SQLite state: quota ledger, item history, rotation pointer
     lock.py                single-run lock (released by Windows if the process dies)
+    platforms.py           one adapter per platform: discovery, source download, folder rule
     exercism_source.py     Exercism API (same endpoints as the official CLI)
     hackerrank_source.py   reads the official HackerRank account export
-    credentials.py         reads the Exercism token from Windows Credential Manager
+    codeforces_source.py   Codeforces API (signed user.status with your own key)
+    credentials.py         reads tokens and keys from Windows Credential Manager
     matching.py            already-uploaded detection, safe names, static validation
     gitsync.py             every Git command the tool runs (and nothing destructive)
     shared.py              optional multi-device mode: HTTPS client for the shared database

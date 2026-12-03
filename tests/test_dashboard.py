@@ -197,10 +197,27 @@ class SetupChecklistTests(ProjectTestCase):
         led.set_meta("check:exercism", json.dumps({"repo_ok": True}))
         self.assertTrue(self.steps(self.cfg(), led, credential=True)["scan"])
 
+    def test_codeforces_step_only_when_configured(self):
+        led = Ledger(self.root / "state" / "solsync.db")
+        self.addCleanup(led.close)
+        self.assertNotIn("codeforces", self.steps(self.cfg(), led))
+        cfg = json.loads(json.dumps(BASE_CONFIG))
+        cfg["repos"]["codeforces"] = {"path": str(self.root.parent / "cf"),
+                                      "remote_url": "https://github.com/me/cf.git"}
+        cfg["codeforces"] = {"handle": "me"}
+        self.config.write_text(json.dumps(cfg))
+        with mock.patch("solsync.credentials._read", return_value=("the-key", "s3cret".encode("utf-16-le"))):
+            steps = dashboard.setup_steps(self.cfg(), led, {})
+        step = next(s for s in steps if s["id"] == "codeforces")
+        self.assertTrue(step["done"])
+        self.assertIn("/generic:SolutionSync-Codeforces", step["how"])
+        self.assertNotIn("s3cret", json.dumps(steps))
+        self.assertNotIn("the-key", json.dumps(steps))
+
     def test_checklist_never_carries_the_token(self):
         led = Ledger(self.root / "state" / "solsync.db")
         self.addCleanup(led.close)
-        with mock.patch("solsync.credentials._read_blob", return_value="s3cret-token".encode("utf-16-le")):
+        with mock.patch("solsync.credentials._read", return_value=("exercism", "s3cret-token".encode("utf-16-le"))):
             steps = dashboard.setup_steps(self.cfg(), led, {})
         self.assertTrue(next(s for s in steps if s["id"] == "token")["done"])
         self.assertNotIn("s3cret", json.dumps(steps))
@@ -353,6 +370,7 @@ class HttpTests(ProjectTestCase):
         self.assertEqual(len(o["today_uploads"]), 1)          # the one verified upload today
         self.assertEqual(o["history"][-1], {"day": manila_day(), "verified": 1})
         self.assertEqual(len(o["history"]), 14)
+        self.assertEqual(o["platforms"], {"hackerrank": "HackerRank", "exercism": "Exercism"})
         code, rows = self.call("/api/solutions")
         published = next(r for r in rows if r["github_status"] == "Published")
         self.assertEqual(published["github_url"], "https://github.com/me/HR/blob/main/Python/Challenge%200/1.py")

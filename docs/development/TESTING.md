@@ -1,7 +1,7 @@
 # Testing
 
 The tests use only the standard library's `unittest`. They never touch your real repositories,
-GitHub or Exercism: Git tests run against throwaway repositories in a temporary folder, with a
+GitHub, Exercism or Codeforces: Git tests run against throwaway repositories in a temporary folder, with a
 local bare repository standing in for GitHub, and network calls are mocked.
 
 ## Run the tests
@@ -21,6 +21,7 @@ fail on purpose.
 |---|---|
 | `tests/test_core.py` | Discovery, matching and duplicate detection, selection, quota, the ledger |
 | `tests/test_git.py` | End-to-end runs on throwaway repositories: commit, push, verify, crash recovery |
+| `tests/test_codeforces.py` | The Codeforces adapter (request signing against the API docs' example, errors, rate spacing, paging), turns between three platforms, optional config, and end-to-end runs with three repositories |
 | `tests/test_dashboard.py` | Settings, themes, statuses, the setup checklist, the Task Scheduler cache, job control and HTTP safety |
 | `tests/test_shared.py` | Multi-device mode against a throwaway PostgreSQL (skipped without one) |
 

@@ -102,7 +102,9 @@ You do this once, in your web browser. It is free. You need about 10 minutes.
    (Desktop app users: the file is at `%LOCALAPPDATA%\Programs\SolutionSync\_internal\shared\schema.sql`.)
 3. Click **Run**. Success: `Success. No rows returned`.
 
-Running it again later (for example after an update) is safe. It never deletes data.
+Running it again later (for example after an update) is safe. It never deletes data. **Run it
+again before adding Codeforces**: older versions of the file accepted only HackerRank and
+Exercism uploads.
 
 ### 3.3 Create one device token per PC
 
@@ -317,7 +319,7 @@ py -m solsync check
 py -m solsync shared status
 ```
 
-Success: both repositories `OK`, both platforms `ok`, `[shared] ok: connected as 'Laptop'`,
+Success: every repository `OK`, every platform `ok`, `[shared] ok: connected as 'Laptop'`,
 and `shared status` lists **Home PC** and **Laptop**.
 
 ### 5.8 Safe first scan

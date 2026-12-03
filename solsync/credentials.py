@@ -9,17 +9,23 @@ import os
 
 
 def read_generic_credential(target: str) -> str | None:
-    blob = _read_blob(target)
-    return None if blob is None else blob.decode("utf-16-le")  # cmdkey stores it as UTF-16
+    found = _read(target)
+    return None if found is None else found[1].decode("utf-16-le")  # cmdkey stores it as UTF-16
+
+
+def read_generic_login(target: str) -> tuple[str, str] | None:
+    """(user name, secret) of an entry made with `cmdkey /generic:T /user:U /pass`."""
+    found = _read(target)
+    return None if found is None else (found[0], found[1].decode("utf-16-le"))
 
 
 def credential_exists(target: str) -> bool:
     """True if the entry exists. Used by the dashboard's setup checklist; the secret is
     read only as bytes and dropped, never decoded, returned or logged."""
-    return _read_blob(target) is not None
+    return _read(target) is not None
 
 
-def _read_blob(target: str) -> bytes | None:
+def _read(target: str) -> tuple[str, bytes] | None:
     if os.name != "nt":
         return None
     from ctypes import wintypes
@@ -45,6 +51,7 @@ def _read_blob(target: str) -> bytes | None:
     try:
         cred = ptr.contents
         blob = ctypes.string_at(cred.CredentialBlob, cred.CredentialBlobSize)
+        user = cred.UserName or ""
     finally:
         advapi32.CredFree(ptr)
-    return blob
+    return user, blob

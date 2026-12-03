@@ -7,7 +7,7 @@ import os
 import uuid
 from dataclasses import dataclass, field
 
-from . import exercism_source, gitsync, hackerrank_source
+from . import gitsync, platforms
 from .config import Config, RepoConfig, manila_day, manila_now
 from .ledger import Ledger, is_due, retry_after
 from .lock import AlreadyRunning, RunLock
@@ -17,13 +17,26 @@ from .models import (AMBIGUOUS, CONFLICT, DEFERRED, ELIGIBLE, MISSING_SOURCE,
                      UPLOAD_FAILED, UPLOADED, Candidate)
 
 log = logging.getLogger("solsync")
-PLATFORMS = ("hackerrank", "exercism")
 MAX_ATTEMPTS = 5
 EXIT_OK, EXIT_PARTIAL, EXIT_FAILED, EXIT_LOCKED = 0, 1, 2, 3
 
 
-def other(platform: str) -> str:
-    return "exercism" if platform == "hackerrank" else "hackerrank"
+def active(cfg: Config) -> list[str]:
+    """The configured platforms, in rotation order."""
+    return [p for p in platforms.ORDER if p in cfg.repos]
+
+
+def rotation(names, first: str) -> list[str]:
+    """names in order, starting at `first` (or at the start if `first` is not among them)."""
+    names = list(names)
+    i = names.index(first) if first in names else 0
+    return names[i:] + names[:i]
+
+
+def next_after(platform: str, names) -> str:
+    """Whose turn it is after `platform` uploads; with two platforms, simply the other one."""
+    order = rotation(names, platform)
+    return order[1] if len(order) > 1 else order[0]
 
 
 @dataclass
@@ -39,19 +52,22 @@ class PlatformState:
 
 
 # ---------------------------------------------------------------- selection
-def select(eligible: dict[str, list[Candidate]], remaining: int, first: str
-           ) -> tuple[list[Candidate], list[Candidate]]:
-    """Alternate between platforms, starting with `first`, until the quota is used.
+def select(eligible: dict[str, list[Candidate]], remaining: int, first: str,
+           names=None) -> tuple[list[Candidate], list[Candidate]]:
+    """Take turns between platforms, starting with `first`, until the quota is used.
 
-    An exercise is only taken if ALL its files fit in the remaining quota.
-    A platform with nothing (that fits) simply passes its turn to the other.
+    `names` is the rotation order (default: platforms.ORDER, limited to those in `eligible`
+    plus `first`). An exercise is only taken if ALL its files fit in the remaining quota.
+    A platform with nothing (that fits) simply passes its turn to the next.
     """
-    order = [first, other(first)]
+    if names is None:
+        names = [p for p in platforms.ORDER if p in eligible or p == first]
+    order = rotation(names, first)
     queues = {p: list(eligible.get(p, [])) for p in order}
     selected: list[Candidate] = []
     turn = 0
     while remaining > 0 and any(queues.values()):
-        q = queues[order[turn % 2]]
+        q = queues[order[turn % len(order)]]
         turn += 1
         for i, c in enumerate(q):
             if len(c.dest_paths) <= remaining:
@@ -207,37 +223,21 @@ def upload(cfg: Config, repo: RepoConfig, ledger: Ledger, c: Candidate, today: s
 
 
 # ---------------------------------------------------------------- discovery
-def discover(cfg: Config, st: dict[str, PlatformState]) -> exercism_source.ExercismClient | None:
-    hr = st["hackerrank"]
-    export = hackerrank_source.newest_export(cfg.hackerrank_inbox) \
-        if cfg.hackerrank_inbox.exists() else None
-    if not export:
-        hr.access = f"no export file in {cfg.hackerrank_inbox} (manual download needed)"
-    else:
-        try:
-            hr.candidates, hr.records_seen = hackerrank_source.read_export(export)
-            hackerrank_source.assign_sections(hr.candidates)
-            hr.access = f"ok (export {export.name})"
-        except (hackerrank_source.ExportFormatError, OSError, ValueError) as exc:
-            hr.access, hr.failures = f"export unreadable: {exc}", hr.failures + 1
-
-    ex = st["exercism"]
-    try:
-        client = exercism_source.make_client(cfg.exercism_api_base, cfg.exercism_credential_target)
-        solutions = client.list_solutions()
-        ex.records_seen = len(solutions)
-        ex.candidates = exercism_source.to_candidates(solutions)
-        ex.access = "ok (token accepted)"
-        return client
-    except exercism_source.AuthError as exc:
-        ex.access = f"auth problem: {exc}"
-    except Exception as exc:
-        ex.access, ex.failures = f"unavailable: {exc}", ex.failures + 1
-    return None
+def discover(cfg: Config, st: dict[str, PlatformState]) -> dict[str, object]:
+    """Ask each platform in `st` for its completed solutions. Returns the clients that
+    deferred platforms need to download source later."""
+    clients = {}
+    for p, s in st.items():
+        client = platforms.get(p).discover(cfg, s)
+        if client is not None:
+            clients[p] = client
+    return clients
 
 
 def fetch_sources(cfg: Config, ledger: Ledger, client, cands: list[Candidate],
-                  state: PlatformState, save: bool) -> None:
+                  state: PlatformState, save: bool, adapter: platforms.Adapter | None = None) -> None:
+    """Download source for unmatched solutions of a deferred platform, within the run's budget."""
+    adapter = adapter or platforms.get("exercism")
     budget = cfg.max_downloads_per_run
     # Never-seen items first, so old stuck items (conflicts, failed checks) can't
     # use up the whole download budget every run and starve newer solutions.
@@ -256,12 +256,12 @@ def fetch_sources(cfg: Config, ledger: Ledger, client, cands: list[Candidate],
             continue
         budget -= 1
         try:
-            c.files = client.download_solution_files(c.source_ref)
-        except exercism_source.AuthError as exc:
+            c.files = adapter.fetch(client, c)
+        except adapter.auth_error as exc:
             c.status, c.note = RETRIEVAL_FAILED, str(exc)
             client = None  # stop; do not hammer the API with a bad token
         except Exception as exc:
-            transient = isinstance(exc, exercism_source.TransientError)
+            transient = isinstance(exc, adapter.transient_error)
             c.status = RETRIEVAL_FAILED if transient else MISSING_SOURCE
             c.note = str(exc)
             state.failures += 1
@@ -342,12 +342,12 @@ def _run_locked(cfg: Config, live: bool, today: str, summary: dict) -> int:
 
 
 def _run_with_ledger(cfg: Config, live: bool, today: str, summary: dict, ledger: Ledger) -> int:
-    st = {p: PlatformState() for p in PLATFORMS}
+    st = {p: PlatformState() for p in active(cfg)}
     log.info("Run %s started (%s), Manila day %s", summary["run_id"], summary["mode"], today)
 
     # The task also starts at sign-in and unlock; once today's uploads are done (and
     # nothing is unfinished) there is no work, so skip the platform requests entirely.
-    unfinished = any(ledger.open_batches(p) for p in PLATFORMS)
+    unfinished = any(ledger.open_batches(p) for p in st)
     if live and not unfinished and ledger.used_on(today) >= cfg.daily_limit:
         summary["status"] = "success"
         summary["note"] = "today's upload limit is already used; nothing to do"
@@ -370,7 +370,7 @@ def _work(cfg: Config, live: bool, today: str, summary: dict, ledger: Ledger,
           st: dict[str, PlatformState], op: str) -> int:
 
     # 1. Repositories: check, finish earlier uploads, read what is on GitHub.
-    for p in PLATFORMS:
+    for p in st:
         repo, s = cfg.repos[p], st[p]
         s.problems = gitsync.inspect_repo(repo.path, repo.remote_url, repo.branch)
         if s.problems:
@@ -395,9 +395,9 @@ def _work(cfg: Config, live: bool, today: str, summary: dict, ledger: Ledger,
         s.repo_ok = not s.problems
 
     # 2. Discover completed solutions on each platform.
-    client = discover(cfg, st)
+    clients = discover(cfg, st) or {}
     now = manila_now().isoformat(timespec="seconds")
-    for p in PLATFORMS:
+    for p in st:
         s = st[p]
         # Remembered so the dashboard can say "Unable to verify" instead of "Missing".
         ledger.set_meta(f"check:{p}", json.dumps({"time": now, "repo_ok": s.repo_ok,
@@ -409,35 +409,39 @@ def _work(cfg: Config, live: bool, today: str, summary: dict, ledger: Ledger,
             ledger.event(op, "error" if bad else "warning", f"Platform access: {s.access}", p)
 
     # 3. Compare with GitHub; download source only for unmatched ones.
-    open_keys = {b["item_key"] for p in PLATFORMS for b in ledger.open_batches(p)}
+    open_keys = {b["item_key"] for p in st for b in ledger.open_batches(p)}
     elsewhere = ledger.claimed_elsewhere()   # shared mode: another device is uploading these
-    for p in PLATFORMS:
-        s, repo = st[p], cfg.repos[p]
+    for p in st:
+        s, repo, adapter = st[p], cfg.repos[p], platforms.get(p)
         s.candidates = [c for c in s.candidates if c.key not in open_keys]
         for c in s.candidates:
             classify(c, s.remote_files, repo.language_dirs)
             if c.key in elsewhere and c.status in (ELIGIBLE, NEEDS_SOURCE):
                 c.status, c.note = DEFERRED, elsewhere[c.key]
-        if p == "exercism":
-            fetch_sources(cfg, ledger, client, s.candidates, s, save=live)
+        if adapter.deferred:
+            fetch_sources(cfg, ledger, clients.get(p), s.candidates, s, save=live, adapter=adapter)
             for c in s.candidates:
                 if c.files is not None and c.status == NEEDS_SOURCE:
                     classify(c, s.remote_files, repo.language_dirs)
+        else:
+            for c in s.candidates:   # the listing carried the source; none came for these
+                if c.status == NEEDS_SOURCE:
+                    c.status, c.note = MISSING_SOURCE, adapter.no_source_note
 
-    # 4. Pick at most the remaining quota, alternating platforms fairly.
+    # 4. Pick at most the remaining quota, platforms taking turns fairly.
     used = ledger.used_on(today)
     remaining = max(0, cfg.daily_limit - used)
     first = ledger.get_meta("next_platform", "hackerrank")
     eligible = {p: [c for c in st[p].candidates if c.status == ELIGIBLE]
-                for p in PLATFORMS if st[p].repo_ok}
-    for p in PLATFORMS:
+                for p in st if st[p].repo_ok}
+    for p in st:
         cands = st[p].candidates
         if cands or st[p].access.startswith("ok"):
             n_present = sum(c.status == PRESENT for c in cands)
             n_missing = sum(c.status in (ELIGIBLE, NEEDS_SOURCE) for c in cands)
             ledger.event(op, "info", f"Found {len(cands)} completed: {n_present} already on "
                          f"GitHub, {n_missing} missing", p)
-    selected, deferred = select(eligible, remaining, first)
+    selected, deferred = select(eligible, remaining, first, list(st))
     for c in deferred:
         c.status, c.note = DEFERRED, "daily quota reached; queued for a later day"
     if deferred and live:
@@ -453,7 +457,7 @@ def _work(cfg: Config, live: bool, today: str, summary: dict, ledger: Ledger,
                          c.platform)
             upload(cfg, repo, ledger, c, today)
             if c.status == UPLOADED:
-                ledger.set_meta("next_platform", other(c.platform))
+                ledger.set_meta("next_platform", next_after(c.platform, st))
                 ledger.set_meta("last_success", manila_now().isoformat(timespec="seconds"))
                 ledger.event("upload", "success", f"Published and verified on GitHub: {c.title} "
                              f"({c.note})", c.platform)
@@ -465,7 +469,7 @@ def _work(cfg: Config, live: bool, today: str, summary: dict, ledger: Ledger,
                      "git": ("git add -- <files>; git commit --only -- <files>; "
                              f"git push origin {repo.branch}; verify with git ls-remote")})
     # Scans record what they found too (statuses only; no repo changes, no quota).
-    for p in PLATFORMS:
+    for p in st:
         for c in st[p].candidates:
             ledger.save_item(c)
     ledger.set_meta("last_scan", manila_now().isoformat(timespec="seconds"))
@@ -480,12 +484,12 @@ def _work(cfg: Config, live: bool, today: str, summary: dict, ledger: Ledger,
 
 def _summarize(cfg, st, ledger, today, first, plan, summary, live) -> int:
     def count(status: str) -> int:
-        return sum(1 for p in PLATFORMS for c in st[p].candidates if c.status == status)
+        return sum(1 for p in st for c in st[p].candidates if c.status == status)
 
-    platforms = {}
-    for p in PLATFORMS:
+    per_platform = {}
+    for p in st:
         s = st[p]
-        platforms[p] = {
+        per_platform[p] = {
             "access": s.access, "repo_ok": s.repo_ok, "repo_problems": s.problems,
             "your_uncommitted_changes": s.user_changes,
             "records_seen": s.records_seen, "completed_found": len(s.candidates),
@@ -498,7 +502,7 @@ def _summarize(cfg, st, ledger, today, first, plan, summary, live) -> int:
                 + sum(s.failures for s in st.values()))
     blocked = any(not s.repo_ok or not s.access.startswith("ok") for s in st.values())
     summary.update({
-        "platforms": platforms,
+        "platforms": per_platform,
         "counts": {
             "completed_found": sum(len(s.candidates) for s in st.values()),
             "source_retrieved": sum(1 for s in st.values() for c in s.candidates if c.files),
@@ -511,7 +515,7 @@ def _summarize(cfg, st, ledger, today, first, plan, summary, live) -> int:
             "needs_review": count(NEEDS_REVIEW),
             "failures": failures,
         },
-        "fairness": f"started with {first}, alternating; next run starts with "
+        "fairness": f"started with {first}, taking turns; next run starts with "
                     f"{ledger.get_meta('next_platform', 'hackerrank')}",
         "quota": {"limit": cfg.daily_limit, "used_today": ledger.used_on(today),
                   "remaining_today": max(0, cfg.daily_limit - ledger.used_on(today))},

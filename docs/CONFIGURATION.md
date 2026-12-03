@@ -9,7 +9,7 @@ change. It never contains passwords or tokens.
 
 | Setting | What it controls | Default | Allowed values | Change it in |
 |---|---|---|---|---|
-| `daily_limit` | Most new files uploaded per Manila day, both platforms combined | `4` | Whole number, 0 to `max_daily_limit` | Dashboard → Settings, or `config.json` |
+| `daily_limit` | Most new files uploaded per Manila day, all platforms combined | `4` | Whole number, 0 to `max_daily_limit` | Dashboard → Settings, or `config.json` |
 | `max_daily_limit` | Safety maximum for `daily_limit` (not in the template; add it to change it) | `20` | Whole number, 1 to 100 | `config.json` |
 | `uploads_enabled` | `false`: every run is a dry run. `true`: runs may commit and push | `false` in the template | `true` / `false` | `config.json` |
 | `max_downloads_per_run` | Exercism solutions downloaded per run | `10` | Whole number | `config.json` |
@@ -17,14 +17,18 @@ change. It never contains passwords or tokens.
 | `repos.<platform>.remote_url` | The only GitHub URL SolutionSync will push to | required | Your repository's URL | `config.json` |
 | `repos.<platform>.branch` | Branch to upload to | `main` | An existing branch | `config.json` |
 | `repos.exercism.language_dirs` | Exercism track → top folder in your repository ([details](platforms/EXERCISM.md#repository-configuration)) | `{"python": "Python", "dart": "Dart"}` in the template | Track names as in Exercism URLs | `config.json` |
+| `repos.codeforces.language_dirs` | Codeforces language family → top folder ([details](platforms/CODEFORCES.md#repository-configuration)) | none | Families such as `cpp`, `python`, `java` | `config.json` |
+| `codeforces.handle` | Your Codeforces handle; required when `repos.codeforces` is set | not set | Your handle | `config.json` |
+| `codeforces.credential_target` | Credential Manager entry holding your Codeforces API key (user name) and secret (password) | `SolutionSync-Codeforces` | Any name you stored with `cmdkey` | `config.json` |
 | `exercism.credential_target` | Credential Manager entry holding your Exercism token | `SolutionSync-Exercism` | Any name you stored with `cmdkey` | `config.json` |
 | `exercism.api_base` | Exercism API address; leave as is | `https://api.exercism.org` | | `config.json` |
 | `hackerrank.inbox` | Folder for your HackerRank export (relative to the SolutionSync folder, or a full path) | `inbox/hackerrank` | A folder path | `config.json` |
 | `theme` | Dashboard colors | `harbor` | `harbor`, `midnight`, `paper`, `forest`; anything else means `harbor` | Dashboard → Settings → Theme |
 | `shared.url`, `shared.key` | Optional multi-device mode: your Supabase project address and its publishable key. While set, the daily limit is the shared one | not set | An `https://` address and the publishable/anon key, never the secret key | `config.json` ([guide](MULTI_DEVICE_SETUP.md)) |
 
-`<platform>` is `hackerrank` or `exercism`. Both repositories must be filled in, even if you
-use only one platform.
+`<platform>` is `hackerrank`, `exercism` or `codeforces`. The HackerRank and Exercism
+repositories must be filled in, even if you use only one of them. Codeforces is optional: leave
+`repos.codeforces` out and it is never contacted ([guide](platforms/CODEFORCES.md)).
 
 **Advanced:** the environment variable `SOLSYNC_HOME` makes SolutionSync use another folder for
 `config.json`, `state`, `logs` and `inbox`

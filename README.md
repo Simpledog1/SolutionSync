@@ -1,6 +1,6 @@
 # SolutionSync
 
-**Back up your solved HackerRank and Exercism problems to your own GitHub repositories,
+**Back up your solved HackerRank, Exercism and Codeforces problems to your own GitHub repositories,
 a few verified files per day.**
 
 SolutionSync is a small Windows program. It finds the solutions you have actually
@@ -10,15 +10,15 @@ Windows Task Scheduler, and a local dashboard shows what it found and what it di
 
 > **Windows 10 and 11 only.** Use it only with your own accounts and repositories, and follow
 > each website's terms. SolutionSync never logs in to websites for you, scrapes pages or
-> bypasses logins: it uses Exercism's official API with your token and the data export
-> HackerRank lets you download.
+> bypasses logins: it uses Exercism's and Codeforces' official APIs with your own keys and the
+> data export HackerRank lets you download.
 
 ## Features
 
 - **Completed solutions only**, using your real submitted code. It never writes or edits code.
 - **Never overwrites or duplicates.** Files already on GitHub are recognised by content and by
   folder name, even if you renamed or moved them.
-- **A daily upload limit** (4 files per Philippine calendar day by default) shared by both
+- **A daily upload limit** (4 files per Philippine calendar day by default) shared by all
   platforms, so your GitHub shows steady progress instead of one giant dump.
 - **Verified uploads.** A file counts as uploaded only after GitHub confirms it. If GitHub can't
   be reached, a solution reads "Unable to Verify", never "Missing".
@@ -65,6 +65,7 @@ walks through every step. Prefer an app window? See the [desktop app](docs/DESKT
 |---|---|---|
 | **Exercism** | Official API, with your personal API token | [docs/platforms/EXERCISM.md](docs/platforms/EXERCISM.md) |
 | **HackerRank** | The account data export you download from HackerRank | [docs/platforms/HACKERRANK.md](docs/platforms/HACKERRANK.md) |
+| **Codeforces** (optional) | Official API, signed with your own API key | [docs/platforms/CODEFORCES.md](docs/platforms/CODEFORCES.md) |
 
 Other platforms are being evaluated; see [platform expansion research](docs/platforms/PLATFORM_EXPANSION_RESEARCH.md).
 

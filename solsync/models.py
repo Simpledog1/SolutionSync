@@ -19,10 +19,10 @@ UPLOAD_FAILED = "upload_failed"
 
 @dataclass
 class Candidate:
-    platform: str                 # "hackerrank" or "exercism"
-    item_id: str                  # stable id, e.g. "python/bob" or "triangle-quest:python3"
+    platform: str                 # "hackerrank", "exercism", "codeforces" (platforms.ORDER)
+    item_id: str                  # stable id, e.g. "python/bob", "triangle-quest:python3", "1899E:cpp"
     title: str                    # display title, e.g. "Triangle Quest"
-    language: str                 # HackerRank language or Exercism track slug
+    language: str                 # HackerRank language, Exercism track slug, Codeforces language family
     url: str
     method: str                   # how the source was retrieved
     evidence: str                 # why we believe it is completed

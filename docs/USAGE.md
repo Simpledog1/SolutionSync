@@ -90,8 +90,8 @@ It works whether or not the dashboard is open.
 
 ## The daily limit
 
-- **Default: 4 new files per day**, both platforms combined. Platforms take turns when both have
-  work, and an exercise with several files is never split across days.
+- **Default: 4 new files per day**, all platforms combined. Platforms take turns when more than
+  one has work, and an exercise with several files is never split across days.
 - **"Day" is the Philippine calendar day** (Asia/Manila, UTC+8). The count resets at midnight
   Manila time, whatever your PC's time zone.
 - **A file counts once it is committed for upload.** If it never reaches GitHub, the slot is

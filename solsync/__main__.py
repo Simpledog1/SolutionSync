@@ -225,7 +225,7 @@ def main(argv: list[str] | None = None) -> int:
                     problems = [f"cannot reach GitHub: {exc}"]
             print(f"[{p}] repo: {'OK' if not problems else '; '.join(problems)}")
             ok &= not problems
-        st = {p: runner.PlatformState() for p in runner.PLATFORMS}
+        st = {p: runner.PlatformState() for p in runner.active(cfg)}
         runner.discover(cfg, st)
         for p, s in st.items():
             print(f"[{p}] platform: {s.access} ({len(s.candidates)} completed found)")
@@ -267,7 +267,7 @@ def main(argv: list[str] | None = None) -> int:
               + (" (shared by all devices)" if shared else ""))
         print(f"Next platform in rotation: {ledger.get_meta('next_platform', 'hackerrank')}")
         print(f"Last successful upload: {ledger.get_meta('last_success', 'never')}")
-        for p in runner.PLATFORMS:
+        for p in runner.active(cfg):
             for b in ledger.open_batches(p):
                 print(f"Unfinished upload: {b['item_key']} ({b['status']}, day {b['day']})")
         rows = ledger.db.execute(

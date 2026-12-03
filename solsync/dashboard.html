@@ -510,7 +510,7 @@ dialog.drawer { margin: 0 0 0 auto; height: 100vh; max-height: 100vh; width: min
         <div class="toolbar">
           <label class="search"><span class="sr">Search solutions</span><svg class="ico"><use href="#i-search"/></svg><input type="search" id="f-search" placeholder="Search by solution name" autocomplete="off"></label>
           <div class="segmented" role="group" aria-label="Platform" id="f-platform">
-            <button aria-pressed="true" data-v="">All</button><button aria-pressed="false" data-v="hackerrank">HackerRank</button><button aria-pressed="false" data-v="exercism">Exercism</button>
+            <button aria-pressed="true" data-v="">All</button>
           </div>
           <label><span class="sr">GitHub status</span><select id="f-status"></select></label>
           <span class="result-count num" id="sol-count"></span>
@@ -528,7 +528,7 @@ dialog.drawer { margin: 0 0 0 auto; height: 100vh; max-height: 100vh; width: min
     <section data-section="activity" hidden>
       <div style="display:grid;gap:14px">
         <div class="toolbar">
-          <label><span class="sr">Platform</span><select id="e-platform"><option value="">All platforms</option><option value="hackerrank">HackerRank</option><option value="exercism">Exercism</option><option value="-">General</option></select></label>
+          <label><span class="sr">Platform</span><select id="e-platform"><option value="">All platforms</option><option value="-">General</option></select></label>
           <label><span class="sr">Operation</span><select id="e-op"><option value="">All operations</option><option value="scan">Scans</option><option value="sync">Syncs</option><option value="upload">Uploads</option><option value="settings">Settings</option><option value="automation">Automation</option></select></label>
           <label><span class="sr">Result</span><select id="e-status"><option value="">All results</option><option value="success">Success</option><option value="info">Info</option><option value="warning">Warnings</option><option value="error">Errors</option></select></label>
           <span class="result-count num" id="ev-count"></span>
@@ -545,7 +545,7 @@ dialog.drawer { margin: 0 0 0 auto; height: 100vh; max-height: 100vh; width: min
           <div class="panel-head"><h2 id="lim-h">Daily upload limit</h2></div>
           <div class="panel-body">
             <label class="field-label" for="limit-input">New solution files per day</label>
-            <p class="help">Shared by HackerRank and Exercism, counted per Philippine calendar day. <b>0</b> stops all new uploads. The scheduled task reads the same saved value.</p>
+            <p class="help">Shared by all your platforms, counted per Philippine calendar day. <b>0</b> stops all new uploads. The scheduled task reads the same saved value.</p>
             <div class="limit-row">
               <div class="stepper">
                 <button type="button" id="lim-dec" aria-label="Decrease limit"><svg class="ico"><use href="#i-minus"/></svg></button>
@@ -627,7 +627,25 @@ const $ = s => document.querySelector(s);
 const API = (path, opts = {}) => fetch(path, { ...opts, headers: { "X-SolSync": "1",
   ...(opts.body ? { "Content-Type": "application/json" } : {}) } })
   .then(async r => ({ status: r.status, data: await r.json().catch(() => ({})) }));
-const PLATFORM = { hackerrank: "HackerRank", exercism: "Exercism" };
+const PLATFORM = { hackerrank: "HackerRank", exercism: "Exercism", codeforces: "Codeforces" };   // updated from /api/overview
+// "HackerRank", "HackerRank and Exercism", "HackerRank, Exercism and Codeforces"
+function platformList() {
+  const n = Object.values((state.overview && state.overview.platforms) || {});
+  return n.length > 1 ? `${n.slice(0, -1).join(", ")} and ${n[n.length - 1]}` : (n[0] || "your platforms");
+}
+// The filters list the configured platforms only, in rotation order.
+function syncPlatformFilters() {
+  const ps = Object.entries(state.overview.platforms || {});
+  const seg = $("#f-platform"), sel = $("#e-platform");
+  if (seg.dataset.ps === ps.map(([p]) => p).join()) return;
+  seg.dataset.ps = ps.map(([p]) => p).join();
+  seg.querySelectorAll("button:not([data-v=''])").forEach(b => b.remove());
+  sel.querySelectorAll("option:not([value='']):not([value='-'])").forEach(o => o.remove());
+  ps.forEach(([p, name]) => {
+    seg.append(el("button", { "aria-pressed": String(state.platform === p), "data-v": p }, name));
+    sel.insertBefore(el("option", { value: p }, name), sel.querySelector("option[value='-']"));
+  });
+}
 const STATUS_CLASS = { "Published": "published", "Missing": "missing", "Pending": "pending", "Failed": "failed", "Unable to Verify": "unverified" };
 const STATUSES = Object.keys(STATUS_CLASS);
 let state = { overview: null, solutions: [], events: [], view: "overview", platform: "" };
@@ -708,6 +726,8 @@ async function loadAll() {
   if (o.status !== 200) { err.hidden = false; err.textContent = "Cannot load data: " + (o.data.error || "the dashboard server is not reachable. Is py -m solsync dashboard still running?"); return; }
   err.hidden = true;
   state.overview = o.data;
+  Object.assign(PLATFORM, o.data.platforms || {});
+  syncPlatformFilters();
   // follow a theme picked in the other window (web or desktop) without fighting a save in progress
   if (epoch === themeEpoch && !themeSaving && o.data.theme && o.data.theme !== document.documentElement.dataset.theme) applyTheme(o.data.theme);
   if (s.status === 200) state.solutions = s.data;
@@ -758,7 +778,7 @@ function renderHeader() {
         icon(t.state === "Disabled" ? "play" : "pause"), el("span", { class: "lbl" }, t.state === "Disabled" ? "Resume automation" : "Pause automation")) : null,
       jobBtn("sync", "Run sync", "upload", true)].filter(Boolean));
   } else if (state.view === "solutions") {
-    ctx.textContent = `${state.solutions.length} discovered across HackerRank and Exercism · checked ${when(o.last_scan)}`;
+    ctx.textContent = `${state.solutions.length} discovered across ${platformList()} · checked ${when(o.last_scan)}`;
     box.append(jobBtn("refresh", "Refresh GitHub status", "refresh"));
   } else if (state.view === "activity") {
     ctx.textContent = "Scans, uploads, limit changes and automation events, in Philippine time";
@@ -952,12 +972,14 @@ function accessText(p, access) {
   const m = a.match(/^ok \(export (.+)\)$/);
   if (m) return `Reading HackerRank export ${m[1]}`;
   if (a === "ok (token accepted)") return "Exercism account connected";
+  if (a === "ok (API key accepted)") return "Codeforces account connected";
   return `${PLATFORM[p]}: ${a}`;
 }
 function evidenceText(e) {
   return String(e || "").replace(/^Exercism status '(\w+)'/, (_, s) => (s === "published" ? "Published" : "Completed") + " on Exercism")
     .replace(/,? ?completed_at (\S+)/, (_, d) => `, completed ${fmt(d, { year: "numeric", month: "short", day: "numeric" })}`)
-    .replace(/^full score \(1\.0\) in official export/, "Full score (1.0) in your HackerRank export");
+    .replace(/^full score \(1\.0\) in official export/, "Full score (1.0) in your HackerRank export")
+    .replace(/^verdict OK, submission (\d+) in (.+)$/, "Accepted on Codeforces (submission $1, $2)");
 }
 const arrows = s => String(s).replace(/ -> /g, " → ");
 function renderFigures() {
@@ -966,7 +988,7 @@ function renderFigures() {
   const badChecks = Object.values(o.checks).filter(ch => ch && !ch.repo_ok).length;
   const quiet = !c.Pending && !c.Failed && !c["Unable to Verify"];
   const figs = [
-    ["Discovered", state.overview.total, "completed on HackerRank and Exercism"],
+    ["Discovered", state.overview.total, `completed on ${platformList()}`],
     ["Published", c.Published, `verified on GitHub ${when(o.last_scan)}`],
     ["Missing", c.Missing, !c.Missing ? "nothing waiting" : days != null ? `queued · about ${days} day${days === 1 ? "" : "s"} at ${q.limit}/day` : "uploads paused (limit 0)"],
     ...(quiet && badChecks ? [["Needs attention", `${badChecks} repo${badChecks === 1 ? "" : "s"}`, "GitHub check failed · see the banner above", "alert"]]
@@ -1009,7 +1031,9 @@ function renderStatusOptions() {
   fStatus.value = cur;
 }
 $("#f-search").oninput = renderSolutions; fStatus.oninput = renderSolutions;
-document.querySelectorAll("#f-platform button").forEach(b => b.onclick = () => {
+$("#f-platform").addEventListener("click", ev => {   // buttons are added once the platforms are known
+  const b = ev.target.closest("button");
+  if (!b) return;
   state.platform = b.dataset.v;
   document.querySelectorAll("#f-platform button").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
   renderSolutions();

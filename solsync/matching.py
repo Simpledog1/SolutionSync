@@ -6,6 +6,7 @@ import hashlib
 import re
 import unicodedata
 
+from . import platforms
 from .models import (AMBIGUOUS, CONFLICT, ELIGIBLE, NEEDS_REVIEW, NEEDS_SOURCE,
                      PRESENT, Candidate)
 
@@ -107,12 +108,12 @@ def classify(c: Candidate, repo_files: dict[str, str], language_dirs: dict[str, 
             c.status, c.note, c.dest_paths = PRESENT, f"same content at {hits[0]}", [hits[0]]
             return
 
-    if c.platform == "hackerrank":
-        # Folder comes from the challenge's section. If unknown, still look for an
-        # existing folder of that name anywhere, so nothing gets uploaded twice.
-        top = c.top_dir or None
-    else:
-        top = language_dirs.get(c.language)
+    adapter = platforms.get(c.platform)
+    top = adapter.top_dir(c, language_dirs)
+    if not adapter.sections:
+        # Folders by language: a language with no folder rule is never guessed.
+        # (Folders by section, as on HackerRank: if the section is unknown, still look for
+        # an existing folder of that name anywhere, so nothing gets uploaded twice.)
         if not top:
             c.status, c.note = NEEDS_REVIEW, f"no folder convention for language '{c.language}'"
             return

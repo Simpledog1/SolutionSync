@@ -45,7 +45,7 @@ create table if not exists solsync.uploads (
   id          bigserial primary key,
   batch_id    text not null,          -- one batch = one exercise (all its files)
   day         date not null,          -- Manila day the quota is charged to
-  platform    text not null check (platform in ('hackerrank', 'exercism')),
+  platform    text not null,          -- hackerrank | exercism | codeforces (checked below)
   item_key    text not null,          -- e.g. exercism:python/bob (platform + track/challenge)
   file_path   text not null,          -- path inside the solution repository
   sha256      text not null,
@@ -58,6 +58,11 @@ create table if not exists solsync.uploads (
   updated_at  timestamptz not null default now(),
   unique (batch_id, file_path)
 );
+-- Platform names: lowercase ids such as 'codeforces'. Earlier versions allowed only 'hackerrank'
+-- and 'exercism'; re-running this file replaces that check, so new platforms need no new schema.
+alter table solsync.uploads drop constraint if exists uploads_platform_check;
+alter table solsync.uploads add constraint uploads_platform_check
+  check (platform ~ '^[a-z][a-z0-9_]{1,30}$');
 create index if not exists uploads_counting on solsync.uploads(day)
   where status in ('reserved', 'committed', 'verified');
 -- Backstop: two active claims can never hold the same file of the same solution.

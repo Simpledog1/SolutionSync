@@ -23,7 +23,7 @@ from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import __version__
+from . import __version__, platforms
 from .config import (DEFAULT_THEME, FROZEN, MANILA, PROJECT_ROOT, ConfigError, data_root,
                      load_config, manila_day, manila_now, save_daily_limit, save_theme)
 from .ledger import Ledger
@@ -237,11 +237,11 @@ def setup_steps(cfg, ledger: Ledger, task: dict) -> list[dict]:
     inbox = cfg.hackerrank_inbox
     schedule = ("Run install_task.ps1 with -Exe (see docs/DESKTOP.md)" if FROZEN else
                 "powershell -ExecutionPolicy Bypass -File scripts\\install_task.ps1 -Time 06:00")
-    return [
-        {"id": "config", "label": "Point config.json at your two GitHub repositories",
+    steps = [
+        {"id": "config", "label": "Point config.json at your GitHub repositories",
          "done": all(PLACEHOLDER not in r.remote_url for r in repos),
          "how": f"Edit {cfg.root / 'config.json'}"},
-        {"id": "clone", "label": "Clone both repositories to this PC",
+        {"id": "clone", "label": "Clone each repository to this PC",
          "done": all((r.path / ".git").exists() for r in repos),
          "how": "Use git clone <repository URL> to put each one in the folders named in config.json"},
         {"id": "token", "label": "Store your Exercism API token",
@@ -250,9 +250,16 @@ def setup_steps(cfg, ledger: Ledger, task: dict) -> list[dict]:
         {"id": "export", "label": "Add your HackerRank data export",
          "done": inbox.is_dir() and newest_export(inbox) is not None,
          "how": f"Put the downloaded file in {inbox}"},
-        {"id": "scan", "label": "Scan once with both repositories verified",
+    ]
+    if "codeforces" in cfg.repos:   # optional platform: a step only when it is configured
+        target = cfg.codeforces_credential_target
+        steps.append({"id": "codeforces", "label": "Store your Codeforces API key",
+                      "done": credential_exists(target),
+                      "how": f"cmdkey /generic:{target} /user:YOUR-API-KEY /pass", "cmd": True})
+    return steps + [
+        {"id": "scan", "label": "Scan once with every repository verified",
          "done": bool(checks) and all(c and c.get("repo_ok") for c in checks),
-         "how": "Use Scan solutions above, then check both repositories show OK"},
+         "how": "Use Scan solutions above, then check every repository shows OK"},
         {"id": "uploads", "label": "Turn on uploads",
          "done": cfg.uploads_enabled, "how": 'Set "uploads_enabled": true in config.json'},
         {"id": "schedule", "label": "Schedule the daily run",
@@ -308,6 +315,7 @@ def overview(cfg, ledger: Ledger, rows: list[dict], shared_state: dict | None = 
         "automation": {"state": state, "task": task, "running": run,
                        "uploads_enabled": cfg.uploads_enabled},
         "checks": {p: json.loads(ledger.get_meta(f"check:{p}", "null")) for p in cfg.repos},
+        "platforms": {p: platforms.display_name(p) for p in platforms.ORDER if p in cfg.repos},
         "theme": cfg.theme,
         "setup": setup_steps(cfg, ledger, task),
         "shared": {**sync, **({
@@ -434,6 +442,11 @@ def make_handler(root: Path, jobs: JobRunner, port: int):
 
         def do_POST(self) -> None:
             if not self._allowed() or self.headers.get("Content-Type") != "application/json":
+                # Read (and drop) a small body first: on Windows, closing with unread data resets
+                # the connection and the caller may never see the 403.
+                length = self.headers.get("Content-Length", "0")
+                if length.isdigit() and int(length) <= 65536:
+                    self.rfile.read(int(length))
                 return self._send(403, {"error": "forbidden"})
             try:
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 2))
