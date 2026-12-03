@@ -163,6 +163,90 @@ class StatusTests(unittest.TestCase):
         self.assertEqual(dashboard.next_reset(now), "2026-10-26T00:00:00+08:00")
 
 
+class SetupChecklistTests(ProjectTestCase):
+    """The first-run checklist reads every step from real state."""
+
+    def steps(self, cfg, led, task=None, credential=False):
+        with mock.patch("solsync.credentials.credential_exists", return_value=credential):
+            return {s["id"]: s["done"] for s in dashboard.setup_steps(cfg, led, task or {"configured": False})}
+
+    def test_fresh_template_has_nothing_done(self):
+        cfg = json.loads(json.dumps(BASE_CONFIG))
+        cfg["repos"]["hackerrank"]["remote_url"] = "https://github.com/YOUR-USERNAME/HackerRank-Problems.git"
+        self.config.write_text(json.dumps(cfg))
+        led = Ledger(self.root / "state" / "solsync.db")
+        self.addCleanup(led.close)
+        self.assertEqual(set(self.steps(self.cfg(), led).values()), {False})
+
+    def test_each_step_follows_the_real_state(self):
+        for name in ("hr", "ex"):
+            (self.root.parent / name / ".git").mkdir(parents=True)
+        inbox = self.root / "inbox" / "hackerrank"
+        inbox.mkdir(parents=True)
+        (inbox / "export.json").write_text("{}")
+        cfg = json.loads(json.dumps(BASE_CONFIG))
+        cfg["uploads_enabled"] = True
+        self.config.write_text(json.dumps(cfg))
+        led = Ledger(self.root / "state" / "solsync.db")
+        self.addCleanup(led.close)
+        led.set_meta("check:hackerrank", json.dumps({"repo_ok": True}))
+        led.set_meta("check:exercism", json.dumps({"repo_ok": False}))
+        done = self.steps(self.cfg(), led, {"configured": True}, credential=True)
+        self.assertEqual(done, {"config": True, "clone": True, "token": True, "export": True,
+                                "scan": False, "uploads": True, "schedule": True})
+        led.set_meta("check:exercism", json.dumps({"repo_ok": True}))
+        self.assertTrue(self.steps(self.cfg(), led, credential=True)["scan"])
+
+    def test_checklist_never_carries_the_token(self):
+        led = Ledger(self.root / "state" / "solsync.db")
+        self.addCleanup(led.close)
+        with mock.patch("solsync.credentials._read_blob", return_value="s3cret-token".encode("utf-16-le")):
+            steps = dashboard.setup_steps(self.cfg(), led, {})
+        self.assertTrue(next(s for s in steps if s["id"] == "token")["done"])
+        self.assertNotIn("s3cret", json.dumps(steps))
+
+
+class TaskInfoCacheTests(unittest.TestCase):
+    """Task Scheduler is slow to ask, so requests after the first never wait for it."""
+
+    def setUp(self):
+        dashboard._task_cache.update(at=0.0, info=None, refreshing=False)
+        self.addCleanup(dashboard._task_cache.update, at=0.0, info=None, refreshing=False)
+
+    def test_first_call_reads_then_later_calls_use_the_cache(self):
+        with mock.patch.object(dashboard, "_read_task_info", return_value={"configured": True}) as read:
+            self.assertEqual(dashboard.task_info(), {"configured": True})
+            self.assertEqual(dashboard.task_info(), {"configured": True})
+        self.assertEqual(read.call_count, 1)
+
+    def test_stale_answer_is_returned_at_once_and_refreshed_in_the_background(self):
+        dashboard._task_cache.update(at=0.0, info={"configured": True, "state": "Ready"})
+        gate, done = threading.Event(), threading.Event()
+
+        def slow_read():
+            gate.wait(5)
+            done.set()
+            return {"configured": True, "state": "Disabled"}
+        with mock.patch.object(dashboard, "_read_task_info", side_effect=slow_read) as read:
+            self.assertEqual(dashboard.task_info()["state"], "Ready")    # did not wait
+            self.assertEqual(dashboard.task_info()["state"], "Ready")    # one refresh at a time
+            gate.set()
+            self.assertTrue(done.wait(5))
+            for _ in range(50):
+                if not dashboard._task_cache["refreshing"]:
+                    break
+                threading.Event().wait(0.02)
+            self.assertEqual(dashboard.task_info()["state"], "Disabled")
+        self.assertEqual(read.call_count, 1)
+
+    def test_pause_and_resume_show_the_new_state_immediately(self):
+        dashboard._task_cache.update(at=10**10, info={"configured": True, "state": "Ready"})
+        ok = mock.Mock(returncode=0, stderr="")
+        with mock.patch.object(dashboard.subprocess, "run", return_value=ok),              mock.patch.object(dashboard, "_read_task_info", return_value={"configured": True, "state": "Disabled"}):
+            self.assertTrue(dashboard.set_automation(True)[0])
+            self.assertEqual(dashboard.task_info()["state"], "Disabled")
+
+
 class QuotaTests(ProjectTestCase):
     def test_9_concurrent_reservations_cannot_exceed_limit(self):
         db = self.root / "state" / "solsync.db"

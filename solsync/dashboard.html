@@ -173,6 +173,16 @@ button { font: inherit; color: inherit; }
 .bulletin h2 { margin: 0; font: 600 18px/1.3 var(--f-num); }
 .bulletin p { margin: 2px 0 0; color: var(--ink-2); font-size: 14px; }
 .bulletin.storm p, .bulletin.caution p { color: var(--ink); }
+.bulletin.setup { align-items: flex-start; }
+.bulletin.setup .flag { background: var(--btn); margin-top: 2px; }
+.setup-steps { list-style: none; counter-reset: step; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; }
+.setup-steps li { counter-increment: step; display: grid; grid-template-columns: 22px minmax(0, 1fr); column-gap: 10px; align-items: baseline; font-size: 14px; }
+.setup-steps .mark { grid-row: span 2; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--line); display: grid; place-items: center; font: 600 11.5px/1 var(--f-num); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.setup-steps .mark:empty::before { content: counter(step); }
+.setup-steps li.done .mark { background: var(--foam-bg); border-color: var(--foam); color: var(--foam-ink); }
+.setup-steps li.done .step { color: var(--ink-3); }
+.setup-steps .how { grid-column: 2; color: var(--ink-2); font-size: 13px; }
+.setup-steps code { grid-column: 2; justify-self: start; max-width: 100%; overflow-wrap: anywhere; margin-top: 2px; padding: 2px 6px; border-radius: 4px; background: var(--panel-2); border: 1px solid var(--line-2); color: var(--ink-2); font: 12.5px/1.45 Consolas, "Cascadia Mono", monospace; }
 
 /* ---------- overview grid ---------- */
 .ov-top { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 22px; }
@@ -741,12 +751,12 @@ function renderHeader() {
   if (state.view === "overview") {
     ctx.textContent = `Manila day ${fmt(new Date().toISOString(), { weekday: "short", month: "short", day: "numeric" })} · last scan ${when(o.last_scan)}`;
     const t = o.automation.task || {};
-    box.append(
+    box.append(...[
       jobBtn("scan", "Scan solutions", "scan"), jobBtn("refresh", "Refresh GitHub status", "refresh"),
       t.configured ? el("button", { class: "btn", "aria-label": t.state === "Disabled" ? "Resume automation" : "Pause automation", title: t.state === "Disabled" ? "Resume automation" : "Pause automation",
         onclick: () => toggleAutomation(t.state === "Disabled" ? "resume" : "pause") },
         icon(t.state === "Disabled" ? "play" : "pause"), el("span", { class: "lbl" }, t.state === "Disabled" ? "Resume automation" : "Pause automation")) : null,
-      jobBtn("sync", "Run sync", "upload", true));
+      jobBtn("sync", "Run sync", "upload", true)].filter(Boolean));
   } else if (state.view === "solutions") {
     ctx.textContent = `${state.solutions.length} discovered across HackerRank and Exercism · checked ${when(o.last_scan)}`;
     box.append(jobBtn("refresh", "Refresh GitHub status", "refresh"));
@@ -809,8 +819,18 @@ async function toggleAutomation(action) {
 }
 
 // ---------------------------------------------------------------- overview
+function setupLeft() {   // first run: nothing discovered yet and a setup step still open
+  const o = state.overview, steps = o.setup || [];
+  return o.total === 0 && steps.some(s => !s.done) ? steps : null;
+}
 function conditions() {
   const o = state.overview, c = o.counts, checks = Object.entries(o.checks), t = o.automation.task || {};
+  const steps = setupLeft();
+  if (steps) {
+    const done = steps.filter(s => s.done).length;
+    return { cls: "setup", title: `Finish setting up · ${done} of ${steps.length} steps done`,
+      detail: "Nothing is uploaded until these are done. Each step is checked again on every refresh.", steps };
+  }
   const failedChecks = checks.filter(([, ch]) => ch && !ch.repo_ok);
   const access = checks.filter(([, ch]) => ch && !String(ch.access || "").startsWith("ok"));
   if (c.Failed > 0 || failedChecks.length)
@@ -833,8 +853,12 @@ function conditions() {
 }
 function renderBulletin() {
   const b = conditions(), box = $("#bulletin");
-  box.className = "bulletin " + b.cls; box.setAttribute("role", b.cls === "fair" ? "status" : "alert");
-  box.replaceChildren(el("span", { class: "flag" }), el("div", {}, el("h2", {}, b.title), el("p", {}, b.detail)));
+  box.className = "bulletin " + b.cls; box.setAttribute("role", b.cls === "fair" || b.cls === "setup" ? "status" : "alert");
+  box.replaceChildren(el("span", { class: "flag" }), el("div", {}, el("h2", {}, b.title), el("p", {}, b.detail),
+    b.steps ? el("ol", { class: "setup-steps" }, b.steps.map(st => el("li", { class: st.done ? "done" : "" },
+      el("span", { class: "mark", "aria-hidden": "true" }, st.done ? "✓" : ""),
+      el("span", { class: "step" }, el("span", { class: "sr" }, st.done ? "Done: " : "To do: "), st.label),
+      st.done ? null : el(st.cmd ? "code" : "span", { class: "how" }, st.how)))) : null));
 }
 let tideDrawn = false;
 function renderTide() {
@@ -939,12 +963,14 @@ const arrows = s => String(s).replace(/ -> /g, " → ");
 function renderFigures() {
   const o = state.overview, c = o.counts, q = o.quota;
   const days = q.limit ? Math.ceil(c.Missing / q.limit) : null;
+  const badChecks = Object.values(o.checks).filter(ch => ch && !ch.repo_ok).length;
   const quiet = !c.Pending && !c.Failed && !c["Unable to Verify"];
   const figs = [
     ["Discovered", state.overview.total, "completed on HackerRank and Exercism"],
     ["Published", c.Published, `verified on GitHub ${when(o.last_scan)}`],
-    ["Missing", c.Missing, days != null ? `queued · about ${days} day${days === 1 ? "" : "s"} at ${q.limit}/day` : "uploads paused (limit 0)"],
-    ...(quiet ? [["Needs attention", "Nothing", "0 pending · 0 failed · 0 unverified", "calm"]] : [
+    ["Missing", c.Missing, !c.Missing ? "nothing waiting" : days != null ? `queued · about ${days} day${days === 1 ? "" : "s"} at ${q.limit}/day` : "uploads paused (limit 0)"],
+    ...(quiet && badChecks ? [["Needs attention", `${badChecks} repo${badChecks === 1 ? "" : "s"}`, "GitHub check failed · see the banner above", "alert"]]
+      : quiet ? [["Needs attention", "Nothing", "0 pending · 0 failed · 0 unverified", "calm"]] : [
       ["Pending", c.Pending, c.Pending ? "uploading or waiting to verify" : "nothing in flight"],
       ["Failed", c.Failed, c.Failed ? "see Solutions → Failed" : "no errors recorded", c.Failed ? "alert" : ""],
       ["Unable to verify", c["Unable to Verify"], c["Unable to Verify"] ? "GitHub could not be checked" : "every status confirmed", c["Unable to Verify"] ? "warn" : ""]]),
@@ -1115,7 +1141,7 @@ function renderDevices() {
   if (box.contains(document.activeElement)) return;   // don't redraw under someone renaming
   if (!sh.enabled) {
     $("#dev-sync").textContent = "";
-    box.replaceChildren(el("p", { class: "help", style: "margin:0" }, "This PC works on its own. To run SolutionSync on a second PC with one shared history and daily limit, see MULTI_DEVICE.md."));
+    box.replaceChildren(el("p", { class: "help", style: "margin:0" }, "This PC works on its own. To run SolutionSync on a second PC with one shared history and daily limit, see docs/MULTI_DEVICE_SETUP.md."));
     return;
   }
   $("#dev-sync").replaceChildren(chip(sh.state === "synced" ? "success" : sh.state === "offline" ? "warning" : "info", SYNC_LABEL[sh.state]));

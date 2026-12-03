@@ -81,13 +81,38 @@ def current_run(state_dir: Path) -> dict | None:
     return info if _pid_alive(int(info.get("pid", 0))) else None
 
 
-_task_cache: dict = {"at": 0.0, "info": None}
+_task_cache: dict = {"at": 0.0, "info": None, "refreshing": False}
+_task_lock = threading.Lock()
+TASK_TTL = 60   # seconds; reading Task Scheduler starts PowerShell, which takes 1-3 s
 
 
 def task_info() -> dict:
-    """Windows Task Scheduler state of the daily task (cached for 15 s)."""
-    if time.time() - _task_cache["at"] < 15 and _task_cache["info"]:
-        return _task_cache["info"]
+    """Windows Task Scheduler state of the daily task.
+
+    Asking Task Scheduler means starting PowerShell, which is slow. So after the first
+    answer, a request never waits for it: an answer older than TASK_TTL is returned as is
+    while a fresh one is read in the background for the next request.
+    """
+    with _task_lock:
+        info = _task_cache["info"]
+        if info is not None:
+            if time.time() - _task_cache["at"] >= TASK_TTL and not _task_cache["refreshing"]:
+                _task_cache["refreshing"] = True
+                threading.Thread(target=_refresh_task_info, daemon=True).start()
+            return info
+    return _refresh_task_info()   # first request: nothing to show yet
+
+
+def _refresh_task_info() -> dict:
+    try:
+        info = _read_task_info()
+        _task_cache.update(at=time.time(), info=info)
+        return info
+    finally:
+        _task_cache["refreshing"] = False
+
+
+def _read_task_info() -> dict:
     ps = (f"$t = Get-ScheduledTask -TaskName '{TASK_NAME}' -ErrorAction SilentlyContinue; "
           "if (-not $t) { '{\"configured\": false}'; exit }; $i = $t | Get-ScheduledTaskInfo; "
           "[pscustomobject]@{configured=$true; state=[string]$t.State; "
@@ -100,7 +125,6 @@ def task_info() -> dict:
         info = json.loads(out.stdout.strip() or '{"configured": false}')
     except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
         info = {"configured": None, "error": f"could not read Task Scheduler: {exc}"}
-    _task_cache.update(at=time.time(), info=info)
     return info
 
 
@@ -110,7 +134,7 @@ def set_automation(paused: bool) -> tuple[bool, str]:
                           f"{verb}-ScheduledTask -TaskName '{TASK_NAME}' | Out-Null"],
                          capture_output=True, text=True, timeout=60,
                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    _task_cache["at"] = 0.0
+    _refresh_task_info()   # the next overview shows the new state, not a cached one
     if out.returncode != 0:
         return False, (out.stderr.strip().splitlines() or ["Task Scheduler refused the change"])[-1]
     return True, "Automation paused" if paused else "Automation resumed"
@@ -200,6 +224,42 @@ def daily_history(ledger: Ledger, days: int, today: datetime | None = None) -> l
             for d in (end - timedelta(days=i) for i in range(days - 1, -1, -1))]
 
 
+PLACEHOLDER = "YOUR-USERNAME"   # what config.example.json ships with
+
+
+def setup_steps(cfg, ledger: Ledger, task: dict) -> list[dict]:
+    """The first-run checklist. Every step is read from real state, never assumed.
+    "how" says what to do; "cmd" marks it as a PowerShell command to type."""
+    from .credentials import credential_exists
+    from .hackerrank_source import newest_export
+    repos = list(cfg.repos.values())
+    checks = [json.loads(ledger.get_meta(f"check:{p}", "null")) for p in cfg.repos]
+    inbox = cfg.hackerrank_inbox
+    schedule = ("Run install_task.ps1 with -Exe (see docs/DESKTOP.md)" if FROZEN else
+                "powershell -ExecutionPolicy Bypass -File scripts\\install_task.ps1 -Time 06:00")
+    return [
+        {"id": "config", "label": "Point config.json at your two GitHub repositories",
+         "done": all(PLACEHOLDER not in r.remote_url for r in repos),
+         "how": f"Edit {cfg.root / 'config.json'}"},
+        {"id": "clone", "label": "Clone both repositories to this PC",
+         "done": all((r.path / ".git").exists() for r in repos),
+         "how": "Use git clone <repository URL> to put each one in the folders named in config.json"},
+        {"id": "token", "label": "Store your Exercism API token",
+         "done": credential_exists(cfg.exercism_credential_target),
+         "how": f"cmdkey /generic:{cfg.exercism_credential_target} /user:exercism /pass", "cmd": True},
+        {"id": "export", "label": "Add your HackerRank data export",
+         "done": inbox.is_dir() and newest_export(inbox) is not None,
+         "how": f"Put the downloaded file in {inbox}"},
+        {"id": "scan", "label": "Scan once with both repositories verified",
+         "done": bool(checks) and all(c and c.get("repo_ok") for c in checks),
+         "how": "Use Scan solutions above, then check both repositories show OK"},
+        {"id": "uploads", "label": "Turn on uploads",
+         "done": cfg.uploads_enabled, "how": 'Set "uploads_enabled": true in config.json'},
+        {"id": "schedule", "label": "Schedule the daily run",
+         "done": bool(task.get("configured")), "how": schedule, "cmd": not FROZEN},
+    ]
+
+
 def overview(cfg, ledger: Ledger, rows: list[dict], shared_state: dict | None = None,
              sync: dict | None = None) -> dict:
     today = manila_day()
@@ -249,6 +309,7 @@ def overview(cfg, ledger: Ledger, rows: list[dict], shared_state: dict | None = 
                        "uploads_enabled": cfg.uploads_enabled},
         "checks": {p: json.loads(ledger.get_meta(f"check:{p}", "null")) for p in cfg.repos},
         "theme": cfg.theme,
+        "setup": setup_steps(cfg, ledger, task),
         "shared": {**sync, **({
             "me": st["device"]["name"], "devices": st["devices"], "run": st.get("run"),
             "claims": st["claims"], "recent": st["recent"], "settings_version": st["settings"]["version"],
@@ -481,6 +542,8 @@ def make_server(root: Path, port: int) -> tuple[ThreadingHTTPServer, JobRunner]:
     jobs = JobRunner(root)
     server = ThreadingHTTPServer(("127.0.0.1", port), BaseHTTPRequestHandler)
     server.RequestHandlerClass = make_handler(root, jobs, server.server_address[1])
+    # read Task Scheduler while the page is still opening, so the first overview doesn't wait
+    threading.Thread(target=task_info, daemon=True).start()
     return server, jobs
 
 
