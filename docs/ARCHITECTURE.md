@@ -1,7 +1,7 @@
 # Architecture
 
 ```
-SolutionSyncAutomation/
+SolutionSync/
   config.json              settings (no secrets): repo paths, remotes, quota, folder mapping
   solsync/
     __main__.py            command line: run, status, check, reset-item, inspect-export
@@ -18,6 +18,7 @@ SolutionSyncAutomation/
   shared/schema.sql        the shared database (Supabase/PostgreSQL): tables, functions, permissions
   scripts/                 install/uninstall the scheduled task
   tests/                   unit + end-to-end tests on throwaway Git repos
+  docs/                    user, platform, design and development documentation
   state/  logs/  inbox/    private runtime data (git-ignored)
 ```
 
@@ -72,7 +73,7 @@ scripts/build_desktop.ps1  build: private venv -> PyInstaller -> zip -> installe
 
 ## Multi-device mode (optional)
 
-See [MULTI_DEVICE.md](MULTI_DEVICE.md) for setup. With a `"shared"` section in `config.json`:
+See [MULTI_DEVICE_SETUP.md](MULTI_DEVICE_SETUP.md) for setup. With a `"shared"` section in `config.json`:
 
 - **The shared database is the authority for counting.** `Ledger` sends the quota and
   upload-batch calls (`reserve`, `set_batch`, `open_batches`, `move_batch_to_day`) to

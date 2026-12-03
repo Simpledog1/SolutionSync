@@ -106,7 +106,7 @@ def read_export(path: Path) -> tuple[list[Candidate], int]:
     if not records:
         raise ExportFormatError(
             "no submission records with source code found; the export format may differ "
-            "from what this reader expects (see TROUBLESHOOTING.md)")
+            "from what this reader expects (see docs/TROUBLESHOOTING.md)")
 
     best: dict[str, tuple[tuple[str, int], Candidate]] = {}
     for index, r in enumerate(records):

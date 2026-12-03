@@ -1,4 +1,4 @@
-"""Shared state for several devices (optional; see MULTI_DEVICE.md).
+"""Shared state for several devices (optional; see docs/MULTI_DEVICE_SETUP.md).
 
 When config.json has a "shared" section, the daily quota, upload history, solution claims
 and the shared settings live in one Supabase (PostgreSQL) database that every device uses.
@@ -112,7 +112,7 @@ def make_shared(cfg) -> Shared | None:
     token = read_generic_credential(cfg.shared_credential)
     if not token:
         raise Unauthorized(f"no device token in Windows Credential Manager ('{cfg.shared_credential}'); "
-                           "see MULTI_DEVICE.md, step 4")
+                           "see docs/MULTI_DEVICE_SETUP.md, step 4")
     return Shared(cfg.shared_url, cfg.shared_key, token)
 
 

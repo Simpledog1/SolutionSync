@@ -1,6 +1,6 @@
 -- SolutionSync shared state for several devices (Supabase / PostgreSQL 15+).
 --
--- Run this whole file once in the Supabase SQL editor (see MULTI_DEVICE.md). It is safe to
+-- Run this whole file once in the Supabase SQL editor (see docs/MULTI_DEVICE_SETUP.md). It is safe to
 -- run again after an update: everything is "create if missing" or "create or replace".
 --
 -- Security model
@@ -389,7 +389,7 @@ begin
 end $$;
 
 -- ------------------------------------------------------------------ admin (SQL editor only)
--- Creates a device and returns its token ONCE. Store it on that device (MULTI_DEVICE.md).
+-- Creates a device and returns its token ONCE. Store it on that device (docs/MULTI_DEVICE_SETUP.md).
 create or replace function public.solsync_admin_create_device(p_name text) returns text
 language plpgsql security definer set search_path = '' as $$
 declare v_token text := replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '');

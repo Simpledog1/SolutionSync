@@ -90,7 +90,7 @@ def push_pending(cfg: Config, repo: RepoConfig, ledger: Ledger, today: str) -> l
         return ["local branch has commits that were not made by this tool; not pushing "
                 "(push or remove them yourself)"]
     if behind:
-        return ["local and GitHub histories have diverged; not pushing (see TROUBLESHOOTING.md)"]
+        return ["local and GitHub histories have diverged; not pushing (see docs/TROUBLESHOOTING.md)"]
     to_push = [b for b in pending if b["commit_sha"] in set(ahead)]
     # A retry on a later day is charged to today's quota; wait if today is full.
     for b in to_push:
@@ -131,7 +131,7 @@ def reconcile(cfg: Config, repo: RepoConfig, ledger: Ledger, today: str) -> list
                 ledger.set_batch(b["batch_id"], "failed", error="claim expired; already on GitHub")
             elif gitsync.git(repo.path, "ls-tree", "--name-only", "HEAD", "--", paths[0]):
                 problems.append(f"{b['item_key']}: a local commit was made for an upload whose claim "
-                                "expired; it is not pushed (see MULTI_DEVICE.md, troubleshooting)")
+                                "expired; it is not pushed (see docs/MULTI_DEVICE_SETUP.md, troubleshooting)")
             else:
                 gitsync.unstage_and_remove(repo.path, dict(b["files"]))
                 ledger.set_batch(b["batch_id"], "failed", error="claim expired; local files cleaned up")

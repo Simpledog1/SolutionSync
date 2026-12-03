@@ -78,7 +78,7 @@ class Config:
     max_downloads_per_run: int = 10
     max_daily_limit: int = 20
     theme: str = "harbor"
-    # Multi-device mode (MULTI_DEVICE.md). Empty url = this device works alone, as before.
+    # Multi-device mode (docs/MULTI_DEVICE_SETUP.md). Empty url = this device works alone, as before.
     shared_url: str = ""
     shared_key: str = ""
     shared_credential: str = "SolutionSync-Device"

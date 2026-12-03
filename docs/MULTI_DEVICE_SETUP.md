@@ -97,7 +97,7 @@ You do this once, in your web browser. It is free. You need about 10 minutes.
 ### 3.2 Create the SolutionSync tables
 
 1. In your project, open **SQL Editor** (in the left menu) and click **New query**.
-2. Open [`shared/schema.sql`](shared/schema.sql) from your SolutionSync folder in Notepad,
+2. Open [`shared/schema.sql`](../shared/schema.sql) from your SolutionSync folder in Notepad,
    select everything (**Ctrl + A**), copy it, and paste it into the query box.
    (Desktop app users: the file is at `%LOCALAPPDATA%\Programs\SolutionSync\_internal\shared\schema.sql`.)
 3. Click **Run**. Success: `Success. No rows returned`.
@@ -233,7 +233,7 @@ needs internet access.
    git --version
    ```
 
-   (Use `py`, not `python`; see the README.)
+   (Use `py`, not `python`; see [Getting started](GETTING_STARTED.md#1-check-what-you-need).)
 
 ### 5.2 Download SolutionSync and your two solution repositories
 
@@ -307,7 +307,7 @@ The daily limit and the Exercism `language_dirs` come from the shared database a
    ```
 
 3. **HackerRank export:** each PC reads its own `inbox\hackerrank` folder. Download a
-   HackerRank export on the laptop (README, step 4) or copy the newest export file from the
+   HackerRank export on the laptop ([HackerRank guide](platforms/HACKERRANK.md#connect-your-account)) or copy the newest export file from the
    home PC, and put it in `C:\Code\SolutionSync\inbox\hackerrank`.
 
 ### 5.7 Health check
