@@ -20,7 +20,7 @@ import urllib.error
 import urllib.request
 import unittest
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
@@ -38,6 +38,12 @@ except ImportError:  # pragma: no cover
 SPEC = os.environ.get("SOLSYNC_TEST_PG", "")
 SCHEMA = Path(__file__).resolve().parent.parent / "shared" / "schema.sql"
 KEY = "test-publishable-key"
+
+
+def days_ago(n: int) -> str:
+    """A recent Manila day. The shared history covers the last 30 days, so a fixed date in a
+    test would drop out of it as time passes."""
+    return (datetime.now(MANILA) - timedelta(days=n)).strftime("%Y-%m-%d")
 
 
 def _pg_args(database="postgres"):
@@ -257,9 +263,10 @@ class SharedDatabaseTests(SharedDbCase):
             con.close()
 
     def test_migration_is_repeatable_and_seeds_settings_once(self):
-        rows = [{"batch_id": "b1", "day": "2026-10-20", "platform": "exercism", "item_key": "exercism:python/bob",
+        day = days_ago(3)
+        rows = [{"batch_id": "b1", "day": day, "platform": "exercism", "item_key": "exercism:python/bob",
                  "file_path": "Python/Bob/bob.py", "sha256": "h", "commit_sha": "c1", "status": "verified"},
-                {"batch_id": "b2", "day": "2026-10-20", "platform": "hackerrank", "item_key": "hackerrank:x",
+                {"batch_id": "b2", "day": day, "platform": "hackerrank", "item_key": "hackerrank:x",
                  "file_path": "Python/X/1.py", "sha256": "h", "status": "failed", "error": "e"}]
         repos = {"exercism": {"remote_url": "https://github.com/me/EX.git", "branch": "main", "language_dirs": {}}}
         first = self.home.import_rows(rows, 3, 20, repos)
@@ -267,7 +274,7 @@ class SharedDatabaseTests(SharedDbCase):
         again = self.home.import_rows(rows, 9, 20, None)                           # repeat: nothing twice
         self.assertEqual((again["inserted"], again["settings"]["daily_limit"]), (0, 3))
         self.assertEqual(again["totals"], {"verified": 1, "failed": 1})
-        self.assertEqual(self.laptop.state()["history"]["2026-10-20"], 1)          # the laptop sees it
+        self.assertEqual(self.laptop.state()["history"][day], 1)                   # the laptop sees it
 
 
 # ---------------------------------------------------------------------- two real runs
@@ -459,9 +466,10 @@ class TwoDeviceRunTests(SharedDbCase):
         from solsync import __main__ as cli
         cfg = self.cfgs["home"]
         led = Ledger(cfg.state_dir / "solsync.db")                     # a single-device history
-        b = led.reserve("2026-10-20", 4, "exercism", "exercism:python/bob", [("Python/Bob/bob.py", "h1")])
+        day = days_ago(3)
+        b = led.reserve(day, 4, "exercism", "exercism:python/bob", [("Python/Bob/bob.py", "h1")])
         led.set_batch(b, "verified", commit_sha="c1")
-        b = led.reserve("2026-10-21", 4, "hackerrank", "hackerrank:x:python3", [("Python/X/1.py", "h2")])
+        b = led.reserve(days_ago(2), 4, "hackerrank", "hackerrank:x:python3", [("Python/X/1.py", "h2")])
         led.set_batch(b, "failed", error="push rejected")
         led.close()
         before = (cfg.state_dir / "solsync.db").read_bytes()
@@ -470,7 +478,7 @@ class TwoDeviceRunTests(SharedDbCase):
             self.assertEqual(cli.shared_command(cfg, "migrate", None), runner.EXIT_OK)   # repeat: no doubles
         self.assertTrue(list(cfg.state_dir.glob("solsync-before-migration-*.db")))   # backup made
         self.assertEqual(self.sql("SELECT count(*) FROM solsync.uploads")[0][0], 2)
-        self.assertEqual(self.laptop.state()["history"].get("2026-10-20"), 1)     # the laptop sees it
+        self.assertEqual(self.laptop.state()["history"].get(day), 1)              # the laptop sees it
         self.assertEqual(self.laptop.hello("t")["settings"]["daily_limit"], 3)    # seeded settings kept
         local = Ledger(cfg.state_dir / "solsync.db")
         try:
