@@ -79,6 +79,8 @@ class Config:
     # Codeforces is optional: it takes part only when repos.codeforces is set.
     codeforces_handle: str = ""
     codeforces_credential_target: str = "SolutionSync-Codeforces"
+    # The local inbox is optional too: it takes part only when repos.inbox is set.
+    inbox_folder: Path = Path("inbox/solutions")
     max_daily_limit: int = 20
     theme: str = "harbor"
     # Multi-device mode (docs/MULTI_DEVICE_SETUP.md). Empty url = this device works alone, as before.
@@ -191,6 +193,7 @@ def load_config(path: Path | None = None, root: Path | None = None) -> Config:
     if sh.get("url") and not sh.get("key"):
         raise ConfigError("shared.key is missing (the project's publishable or anon key)")
     inbox = Path(hr.get("inbox", "inbox/hackerrank"))
+    solutions_inbox = Path(str((raw.get("inbox") or {}).get("folder") or "inbox/solutions"))
     return Config(
         root=root,
         daily_limit=limit,
@@ -201,6 +204,7 @@ def load_config(path: Path | None = None, root: Path | None = None) -> Config:
         exercism_credential_target=ex.get("credential_target", "SolutionSync-Exercism"),
         hackerrank_inbox=inbox if inbox.is_absolute() else root / inbox,
         max_downloads_per_run=int(raw.get("max_downloads_per_run", 10)),
+        inbox_folder=solutions_inbox if solutions_inbox.is_absolute() else root / solutions_inbox,
         codeforces_handle=str(cf.get("handle") or "").strip(),
         codeforces_credential_target=str(cf.get("credential_target") or "SolutionSync-Codeforces"),
         # cosmetic only: a missing or unknown value falls back instead of stopping the engine

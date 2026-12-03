@@ -973,6 +973,7 @@ function accessText(p, access) {
   if (m) return `Reading HackerRank export ${m[1]}`;
   if (a === "ok (token accepted)") return "Exercism account connected";
   if (a === "ok (API key accepted)") return "Codeforces account connected";
+  if (a === "ok (inbox folder read)") return "Reading your local inbox";
   return `${PLATFORM[p]}: ${a}`;
 }
 function evidenceText(e) {

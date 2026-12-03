@@ -256,6 +256,10 @@ def setup_steps(cfg, ledger: Ledger, task: dict) -> list[dict]:
         steps.append({"id": "codeforces", "label": "Store your Codeforces API key",
                       "done": credential_exists(target),
                       "how": f"cmdkey /generic:{target} /user:YOUR-API-KEY /pass", "cmd": True})
+    if "inbox" in cfg.repos:
+        steps.append({"id": "inbox", "label": "Create your local inbox folder",
+                      "done": cfg.inbox_folder.is_dir(),
+                      "how": f"New-Item -ItemType Directory -Force '{cfg.inbox_folder}'", "cmd": True})
     return steps + [
         {"id": "scan", "label": "Scan once with every repository verified",
          "done": bool(checks) and all(c and c.get("repo_ok") for c in checks),

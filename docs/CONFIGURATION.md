@@ -20,15 +20,17 @@ change. It never contains passwords or tokens.
 | `repos.codeforces.language_dirs` | Codeforces language family → top folder ([details](platforms/CODEFORCES.md#repository-configuration)) | none | Families such as `cpp`, `python`, `java` | `config.json` |
 | `codeforces.handle` | Your Codeforces handle; required when `repos.codeforces` is set | not set | Your handle | `config.json` |
 | `codeforces.credential_target` | Credential Manager entry holding your Codeforces API key (user name) and secret (password) | `SolutionSync-Codeforces` | Any name you stored with `cmdkey` | `config.json` |
+| `inbox.folder` | Folder for solutions you save yourself; used when `repos.inbox` is set ([guide](platforms/INBOX.md)) | `inbox/solutions` | A folder path | `config.json` |
 | `exercism.credential_target` | Credential Manager entry holding your Exercism token | `SolutionSync-Exercism` | Any name you stored with `cmdkey` | `config.json` |
 | `exercism.api_base` | Exercism API address; leave as is | `https://api.exercism.org` | | `config.json` |
 | `hackerrank.inbox` | Folder for your HackerRank export (relative to the SolutionSync folder, or a full path) | `inbox/hackerrank` | A folder path | `config.json` |
 | `theme` | Dashboard colors | `harbor` | `harbor`, `midnight`, `paper`, `forest`; anything else means `harbor` | Dashboard → Settings → Theme |
 | `shared.url`, `shared.key` | Optional multi-device mode: your Supabase project address and its publishable key. While set, the daily limit is the shared one | not set | An `https://` address and the publishable/anon key, never the secret key | `config.json` ([guide](MULTI_DEVICE_SETUP.md)) |
 
-`<platform>` is `hackerrank`, `exercism` or `codeforces`. The HackerRank and Exercism
-repositories must be filled in, even if you use only one of them. Codeforces is optional: leave
-`repos.codeforces` out and it is never contacted ([guide](platforms/CODEFORCES.md)).
+`<platform>` is `hackerrank`, `exercism`, `codeforces` or `inbox`. The HackerRank and Exercism
+repositories must be filled in, even if you use only one of them. Codeforces and the local inbox
+are optional: leave `repos.codeforces` or `repos.inbox` out and they are never used
+([Codeforces](platforms/CODEFORCES.md), [local inbox](platforms/INBOX.md)).
 
 **Advanced:** the environment variable `SOLSYNC_HOME` makes SolutionSync use another folder for
 `config.json`, `state`, `logs` and `inbox`

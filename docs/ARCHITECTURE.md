@@ -13,6 +13,7 @@ SolutionSync/
     exercism_source.py     Exercism API (same endpoints as the official CLI)
     hackerrank_source.py   reads the official HackerRank account export
     codeforces_source.py   Codeforces API (signed user.status with your own key)
+    inbox_source.py        reads solutions you saved in the local inbox folder
     credentials.py         reads tokens and keys from Windows Credential Manager
     matching.py            already-uploaded detection, safe names, static validation
     gitsync.py             every Git command the tool runs (and nothing destructive)

@@ -2,15 +2,15 @@
 
 Platforms plug in through small adapters in `solsync/platforms.py`. The scheduler, quota,
 duplicate detection, uploads, verification, retries and dashboard are shared by every platform;
-a new one adds a source module, an adapter and an entry in one list. HackerRank, Exercism and
-Codeforces are built this way.
+a new one adds a source module, an adapter and an entry in one list. HackerRank, Exercism,
+Codeforces and the local inbox are built this way.
 
 ## What is shared and what is per platform
 
 | Concern | Where | Per platform? |
 |---|---|---|
-| Reading solutions | `hackerrank_source.py` (export file), `exercism_source.py`, `codeforces_source.py` (API clients) | Yes, one module each |
-| Adapter: discovery, download, folder rule | `platforms.py` (`HackerRank`, `Exercism`, `Codeforces`) | Yes |
+| Reading solutions | `hackerrank_source.py` (export file), `inbox_source.py` (your folder), `exercism_source.py`, `codeforces_source.py` (API clients) | Yes, one module each |
+| Adapter: discovery, download, folder rule | `platforms.py` (`HackerRank`, `Exercism`, `Codeforces`, `Inbox`) | Yes |
 | Which platforms run | `platforms.ORDER`, limited to those with `repos.<name>` in `config.json` (`runner.active`) | Registry |
 | The solution record | `models.Candidate` (`platform`, `item_id`, `title`, `language`, `files`, `source_ref`, ...) | No |
 | Duplicate detection | `matching.classify`: content hash, then folder name, then conflict and validation checks | No (asks the adapter for the top folder) |
@@ -33,8 +33,9 @@ class Adapter:
     no_source_note = "..."  # shown when a non-deferred platform sends no code
 
     def discover(self, cfg, s) -> client | None:
-        """Fill s.candidates, s.records_seen and s.access ("ok (...)" when it worked).
-        Never raises: put the problem in s.access. Returns a client if fetch() needs one."""
+        """Fill s.candidates, s.records_seen and s.access ("ok (...)" when it worked), and
+        s.notices for warnings that don't stop the platform. Never raises: put the problem in
+        s.access. Returns a client if fetch() needs one."""
 
     def fetch(self, client, c) -> dict[str, bytes]:
         """Deferred platforms only: the solution's own files, nothing else."""
@@ -44,7 +45,7 @@ The two retrieval styles cover the platforms researched so far:
 
 | Platform type | `deferred` | Example |
 |---|---|---|
-| Downloadable export | `False` | HackerRank; a future local inbox folder |
+| Files on your PC | `False` | HackerRank's export; the local inbox |
 | API with a list and a per-solution download | `True` | Exercism (within `max_downloads_per_run`) |
 | API that returns code with the list | `False` | Codeforces (`user.status` with `includeSources`) |
 

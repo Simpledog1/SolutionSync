@@ -43,7 +43,8 @@ def next_after(platform: str, names) -> str:
 class PlatformState:
     access: str = "not checked"
     repo_ok: bool = False
-    problems: list[str] = field(default_factory=list)
+    problems: list[str] = field(default_factory=list)       # repository problems: block uploads
+    notices: list[str] = field(default_factory=list)        # source warnings: reported only
     user_changes: list[str] = field(default_factory=list)
     records_seen: int = 0
     candidates: list[Candidate] = field(default_factory=list)
@@ -404,6 +405,8 @@ def _work(cfg: Config, live: bool, today: str, summary: dict, ledger: Ledger,
                                                   "problems": s.problems, "access": s.access}))
         if s.problems:
             ledger.event(op, "error", "GitHub/repository check failed: " + "; ".join(s.problems), p)
+        for n in s.notices:
+            ledger.event(op, "warning", n, p)
         if not s.access.startswith("ok"):
             bad = "auth" in s.access or "unavailable" in s.access or "unreadable" in s.access
             ledger.event(op, "error" if bad else "warning", f"Platform access: {s.access}", p)
@@ -491,6 +494,7 @@ def _summarize(cfg, st, ledger, today, first, plan, summary, live) -> int:
         s = st[p]
         per_platform[p] = {
             "access": s.access, "repo_ok": s.repo_ok, "repo_problems": s.problems,
+            "notices": s.notices,
             "your_uncommitted_changes": s.user_changes,
             "records_seen": s.records_seen, "completed_found": len(s.candidates),
             "items": [{"item": c.key, "title": c.title, "status": c.status, "note": c.note,

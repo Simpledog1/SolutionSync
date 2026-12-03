@@ -214,6 +214,18 @@ class SetupChecklistTests(ProjectTestCase):
         self.assertNotIn("s3cret", json.dumps(steps))
         self.assertNotIn("the-key", json.dumps(steps))
 
+    def test_inbox_step_only_when_configured(self):
+        led = Ledger(self.root / "state" / "solsync.db")
+        self.addCleanup(led.close)
+        self.assertNotIn("inbox", self.steps(self.cfg(), led))
+        cfg = json.loads(json.dumps(BASE_CONFIG))
+        cfg["repos"]["inbox"] = {"path": str(self.root.parent / "more"),
+                                 "remote_url": "https://github.com/me/more.git"}
+        self.config.write_text(json.dumps(cfg))
+        self.assertFalse(self.steps(self.cfg(), led)["inbox"])
+        (self.root / "inbox" / "solutions").mkdir(parents=True)
+        self.assertTrue(self.steps(self.cfg(), led)["inbox"])
+
     def test_checklist_never_carries_the_token(self):
         led = Ledger(self.root / "state" / "solsync.db")
         self.addCleanup(led.close)

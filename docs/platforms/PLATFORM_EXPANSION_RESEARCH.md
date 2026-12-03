@@ -4,8 +4,9 @@ Which coding platforms should SolutionSync support after HackerRank and Exercism
 compares the candidates on one question first: **can a user's own accepted code be retrieved
 through a path the platform documents and allows?** Popularity comes second.
 
-Researched 3 December 2026. **Step 1 of the roadmap, Codeforces, is implemented**
-([guide](CODEFORCES.md)); steps 2 and 3 are not, and wait for the owner's approval.
+Researched 3 December 2026. **Steps 1 and 2 of the roadmap are implemented**:
+[Codeforces](CODEFORCES.md) and the [local inbox](INBOX.md). Step 3 is not, and waits for the
+owner's approval.
 
 ## Sources and confidence
 
@@ -87,7 +88,7 @@ be confirmed, not because a restriction was found.
 | Step | Platform | Why | Before building |
 |---|---|---|---|
 | 1 | **Codeforces** (done) | Highest score; only candidate with an official, documented way to get your own accepted source | Read the Terms and Conditions page; create a test API key; confirm `includeSources` returns code for your handle; decide repository layout (for example by problem rating) |
-| 2 | **Local inbox** | One safe, generic path for every platform without an API: you save the file, SolutionSync dedupes, files and uploads it under the daily limit | Agree on the inbox format: a folder per platform, one file per solution, optional small metadata file |
+| 2 | **Local inbox** (done) | One safe, generic path for every platform without an API: you save the file, SolutionSync dedupes, files and uploads it under the daily limit | Agree on the inbox format: a folder per platform, one file per solution, optional small metadata file |
 | 3 | **Codewars through the inbox** | The public API can confirm a kata was completed in that language and supply its real name, while the code comes from your own file | Only if step 2 is approved |
 
 Three integrations are recommended, but only one of them (Codeforces) is a direct API

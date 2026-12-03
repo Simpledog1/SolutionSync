@@ -229,6 +229,8 @@ def main(argv: list[str] | None = None) -> int:
         runner.discover(cfg, st)
         for p, s in st.items():
             print(f"[{p}] platform: {s.access} ({len(s.candidates)} completed found)")
+            for n in s.notices:
+                print(f"[{p}]   note: {n}")
             ok &= s.access.startswith("ok")
         if cfg.shared_url:
             from . import __version__

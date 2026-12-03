@@ -66,6 +66,7 @@ walks through every step. Prefer an app window? See the [desktop app](docs/DESKT
 | **Exercism** | Official API, with your personal API token | [docs/platforms/EXERCISM.md](docs/platforms/EXERCISM.md) |
 | **HackerRank** | The account data export you download from HackerRank | [docs/platforms/HACKERRANK.md](docs/platforms/HACKERRANK.md) |
 | **Codeforces** (optional) | Official API, signed with your own API key | [docs/platforms/CODEFORCES.md](docs/platforms/CODEFORCES.md) |
+| **Local inbox** (optional) | Solution files you save yourself, from any other platform | [docs/platforms/INBOX.md](docs/platforms/INBOX.md) |
 
 Other platforms are being evaluated; see [platform expansion research](docs/platforms/PLATFORM_EXPANSION_RESEARCH.md).
 

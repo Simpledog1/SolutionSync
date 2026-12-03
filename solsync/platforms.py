@@ -6,7 +6,7 @@ uploads stay the same for every platform.
 """
 from __future__ import annotations
 
-from . import codeforces_source, exercism_source, hackerrank_source
+from . import codeforces_source, exercism_source, hackerrank_source, inbox_source
 from .models import Candidate
 
 
@@ -95,8 +95,29 @@ class Codeforces(Adapter):
         return None
 
 
+class Inbox(Adapter):
+    """Files you saved yourself, one folder per platform (docs/platforms/INBOX.md)."""
+    name, display_name, sections = "inbox", "Local inbox", True
+    no_source_note = "no solution files"
+
+    def discover(self, cfg, s):
+        folder = cfg.inbox_folder
+        if not folder.is_dir():
+            s.access = f"no inbox folder at {folder} (create it and add solutions)"
+            return None
+        try:
+            s.candidates, problems = inbox_source.read_inbox(folder)
+            s.records_seen = len(s.candidates)
+        except OSError as exc:
+            s.access, s.failures = f"inbox unreadable: {exc}", s.failures + 1
+            return None
+        s.access = "ok (inbox folder read)"
+        s.notices = problems   # shown as warnings; the rest of the inbox still counts
+        return None
+
+
 # Rotation order. Only platforms with a repos.<name> entry in config.json take part.
-ADAPTERS: dict[str, Adapter] = {a.name: a for a in (HackerRank(), Exercism(), Codeforces())}
+ADAPTERS: dict[str, Adapter] = {a.name: a for a in (HackerRank(), Exercism(), Codeforces(), Inbox())}
 ORDER = tuple(ADAPTERS)
 
 
