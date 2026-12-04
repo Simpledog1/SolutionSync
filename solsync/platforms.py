@@ -34,6 +34,18 @@ class Adapter:
     def top_dir(self, c: Candidate, language_dirs: dict[str, str]) -> str | None:
         return (c.top_dir or None) if self.sections else language_dirs.get(c.language)
 
+    def example_path(self, repo) -> str:
+        """A typical destination in this repository, shown before the first upload."""
+        return ""
+
+    @staticmethod
+    def _first_dir(repo, prefer: tuple[str, ...], fallback: str) -> tuple[str, str]:
+        dirs = repo.language_dirs or {}
+        for lang in prefer:
+            if lang in dirs:
+                return lang, dirs[lang]
+        return next(iter(dirs.items()), (prefer[0], fallback))
+
 
 class HackerRank(Adapter):
     name, display_name, required, sections = "hackerrank", "HackerRank", True, True
@@ -51,6 +63,9 @@ class HackerRank(Adapter):
         except (hackerrank_source.ExportFormatError, OSError, ValueError) as exc:
             s.access, s.failures = f"export unreadable: {exc}", s.failures + 1
         return None
+
+    def example_path(self, repo):
+        return "Problem Solving (Python)/Plus Minus/1.py"
 
 
 class Exercism(Adapter):
@@ -74,6 +89,10 @@ class Exercism(Adapter):
     def fetch(self, client, c):
         return client.download_solution_files(c.source_ref)
 
+    def example_path(self, repo):
+        lang, top = self._first_dir(repo, ("python",), "Python")
+        return f"{top}/Bob/bob.py" if lang == "python" else f"{top}/Hello World/<your solution file>"
+
 
 class Codeforces(Adapter):
     name, display_name = "codeforces", "Codeforces"
@@ -93,6 +112,11 @@ class Codeforces(Adapter):
         except Exception as exc:
             s.access, s.failures = f"unavailable: {exc}", s.failures + 1
         return None
+
+    def example_path(self, repo):
+        lang, top = self._first_dir(repo, ("cpp", "python"), "C++")
+        ext = {"cpp": "cpp", "python": "py", "java": "java", "c": "c", "kotlin": "kt", "rust": "rs"}.get(lang, lang)
+        return f"{top}/1899E - Queue Sort/solution.{ext}"
 
 
 class Inbox(Adapter):
@@ -114,6 +138,9 @@ class Inbox(Adapter):
         s.access = "ok (inbox folder read)"
         s.notices = problems   # shown as warnings; the rest of the inbox still counts
         return None
+
+    def example_path(self, repo):
+        return "LeetCode/Two Sum/two_sum.py"
 
 
 # Rotation order. Only platforms with a repos.<name> entry in config.json take part.

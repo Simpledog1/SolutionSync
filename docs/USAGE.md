@@ -26,11 +26,14 @@ Only your own PC can reach the dashboard, and other websites cannot press its bu
 | Page | What you can do |
 |---|---|
 | **Overview** | A banner answers "is everything OK?" first: **Fair** (all good), **Caution** (needs a look) or **Storm** (something failed). A fresh install shows a **setup checklist** instead, each step checked against the real state. Below: today's uploads against your limit, each repository's progress, totals, the last 14 days and recent activity. Buttons: **Scan solutions** and **Refresh GitHub status** (dry runs), **Run sync** (uploads within today's limit; asks first) and **Pause / Resume automation** (when the scheduled task exists). |
-| **Solutions** | Every solution with its GitHub status: **Published**, **Missing**, **Pending**, **Failed** or **Unable to Verify**. Filter, search, and open a row for its file paths, GitHub link and last error. |
+| **Solutions** | Every solution with its GitHub status: **Published**, **Ready to publish** (uploads by itself within the daily limit), **Needs you** (held for review, a conflict or an unclear match), **Pending**, **Failed** or **Unable to Verify**. Filter, search, and open a row for its file paths, GitHub link and last error. Long lists show 200 rows at a time, with **Show more** at the end. |
 | **Activity logs** | Scans, uploads, limit changes, pauses and errors, grouped by day. |
 | **Settings** | The **daily upload limit**, the **theme**, and the device list in multi-device mode. |
 
 **Run sync** respects `uploads_enabled`: while it is `false`, it does a dry run.
+
+Keys **1** to **4** open Overview, Solutions, Activity logs and Settings. They do nothing while
+you are typing in a field or a dialog is open.
 
 ### Themes
 

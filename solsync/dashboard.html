@@ -115,6 +115,10 @@ button { font: inherit; color: inherit; }
 .nav button[aria-current="page"]::after { content: ""; position: absolute; right: 10px; top: 50%; width: 7px; height: 12px; margin-top: -6px; background: var(--foam); clip-path: polygon(0 0, 100% 50%, 0 100%); }
 .nav button[aria-current="page"] .count { margin-right: 14px; }
 .nav .count { margin-left: auto; font: 500 12px var(--f-num); color: var(--rail-ink-2); }
+.nav kbd { margin-left: auto; font: 500 11px/1 var(--f-num); color: var(--rail-ink-2); border: 1px solid var(--rail-line); border-radius: 4px; padding: 3px 5px; }
+.nav .count + kbd { margin-left: 8px; }
+.nav button[aria-current="page"] kbd { margin-right: 14px; }
+.nav button[aria-current="page"] .count:has(+ kbd) { margin-right: 0; }
 .pennant { margin-top: auto; border-top: 1px solid var(--rail-line); padding: 16px 8px 0; display: grid; gap: 4px; }
 .pennant-row { display: flex; align-items: center; gap: 10px; font-weight: 600; }
 .flag { width: 10px; height: 18px; clip-path: polygon(0 0, 100% 50%, 0 100%); background: var(--mist); flex: none; }
@@ -155,7 +159,8 @@ button { font: inherit; color: inherit; }
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 8px; border-radius: 999px; font-size: 12.5px; font-weight: 600; white-space: nowrap; background: var(--panel-2); color: var(--ink-2); }
 .chip::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .chip.published, .chip.success { background: var(--foam-bg); color: var(--foam-ink); }
-.chip.missing, .chip.warning { background: var(--buoy-bg); color: var(--buoy-ink); }
+.chip.needs, .chip.warning { background: var(--buoy-bg); color: var(--buoy-ink); }
+.chip.ready { background: var(--panel-2); color: var(--brass-ink); }
 .chip.failed, .chip.error { background: var(--storm-bg); color: var(--storm-ink); }
 .chip.pending, .chip.info { background: var(--panel-2); color: var(--ink-2); }
 .chip.unverified { background: var(--panel-2); color: var(--ink-3); }
@@ -182,6 +187,12 @@ button { font: inherit; color: inherit; }
 .setup-steps li.done .mark { background: var(--foam-bg); border-color: var(--foam); color: var(--foam-ink); }
 .setup-steps li.done .step { color: var(--ink-3); }
 .setup-steps .how { grid-column: 2; color: var(--ink-2); font-size: 13px; }
+.setup-where { margin: 14px 0 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; font-size: 13px; }
+.setup-where-h { margin: 14px 0 0; font: 600 13px var(--f-num); color: var(--ink-2); }
+.setup-where + .setup-where-h, .setup-where-h + .setup-where { margin-top: 6px; }
+.setup-where dt { color: var(--ink-2); }
+.setup-where dd { margin: 0; font: 12.5px/1.5 Consolas, "Cascadia Mono", monospace; color: var(--ink); overflow-wrap: anywhere; }
+.setup-where dd span { color: var(--ink-3); }
 .setup-steps code { grid-column: 2; justify-self: start; max-width: 100%; overflow-wrap: anywhere; margin-top: 2px; padding: 2px 6px; border-radius: 4px; background: var(--panel-2); border: 1px solid var(--line-2); color: var(--ink-2); font: 12.5px/1.45 Consolas, "Cascadia Mono", monospace; }
 
 /* ---------- overview grid ---------- */
@@ -216,7 +227,11 @@ button { font: inherit; color: inherit; }
 .station-head .chip { margin-left: auto; }
 .seg { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--line-2); }
 .seg i { display: block; height: 100%; }
-.seg .s-pub { background: var(--foam); } .seg .s-miss { background: var(--sand); } .seg .s-pend { background: var(--mist); }
+.seg-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; }
+.seg-val { font: 500 13px var(--f-num); color: var(--ink-2); white-space: nowrap; }
+.seg-val b { color: var(--ink); font-weight: 600; }
+.seg.never { background: repeating-linear-gradient(-45deg, var(--line-2) 0 6px, transparent 6px 12px); outline: 1px solid var(--line-2); outline-offset: -1px; }
+.seg .s-pub { background: var(--foam); } .seg .s-ready { background: var(--sand); } .seg .s-you { background: var(--buoy); } .seg .s-pend { background: var(--mist); }
 .seg .s-fail { background: var(--storm); } .seg .s-unv { background: var(--ink-3); opacity: .45; }
 .station-facts { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13.5px; color: var(--ink-2); }
 .station-facts b { color: var(--ink); font-weight: 600; }
@@ -288,6 +303,8 @@ tbody tr.row:focus-visible td:first-child { box-shadow: inset 2px 0 0 var(--foam
 .sol-sub { display: block; color: var(--ink-3); font-size: 12.5px; margin-top: 2px; max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .muted { color: var(--ink-3); }
 .m-only { display: none; }
+td.more { padding: 14px 16px; text-align: center; }
+td.more .btn { margin: 0 4px; }
 .empty { padding: 44px 20px; text-align: center; color: var(--ink-2); }
 .empty strong { display: block; color: var(--ink); font: 600 16px var(--f-num); margin-bottom: 4px; }
 
@@ -455,10 +472,10 @@ dialog.drawer { margin: 0 0 0 auto; height: 100vh; max-height: 100vh; width: min
       <span class="brand-name">Solution<span>Sync</span></span>
     </div>
     <nav class="nav" aria-label="Main">
-      <button data-view="overview" aria-current="page"><svg class="ico"><use href="#i-tide"/></svg>Overview</button>
-      <button data-view="solutions"><svg class="ico"><use href="#i-list"/></svg>Solutions<span class="count num" id="nav-sol-count"></span></button>
-      <button data-view="activity"><svg class="ico"><use href="#i-log"/></svg>Activity logs</button>
-      <button data-view="settings"><svg class="ico"><use href="#i-sliders"/></svg>Settings</button>
+      <button data-view="overview" aria-current="page" aria-keyshortcuts="1"><svg class="ico"><use href="#i-tide"/></svg>Overview<kbd aria-hidden="true" title="Press 1">1</kbd></button>
+      <button data-view="solutions" aria-keyshortcuts="2"><svg class="ico"><use href="#i-list"/></svg>Solutions<span class="count num" id="nav-sol-count"></span><kbd aria-hidden="true" title="Press 2">2</kbd></button>
+      <button data-view="activity" aria-keyshortcuts="3"><svg class="ico"><use href="#i-log"/></svg>Activity logs<kbd aria-hidden="true" title="Press 3">3</kbd></button>
+      <button data-view="settings" aria-keyshortcuts="4"><svg class="ico"><use href="#i-sliders"/></svg>Settings<kbd aria-hidden="true" title="Press 4">4</kbd></button>
     </nav>
     <div class="pennant state-off" id="pennant" role="status">
       <div class="pennant-row"><span class="flag"></span><span id="pennant-label">Loading…</span></div>
@@ -646,7 +663,7 @@ function syncPlatformFilters() {
     sel.insertBefore(el("option", { value: p }, name), sel.querySelector("option[value='-']"));
   });
 }
-const STATUS_CLASS = { "Published": "published", "Missing": "missing", "Pending": "pending", "Failed": "failed", "Unable to Verify": "unverified" };
+const STATUS_CLASS = { "Published": "published", "Ready to publish": "ready", "Needs you": "needs", "Pending": "pending", "Failed": "failed", "Unable to Verify": "unverified" };
 const STATUSES = Object.keys(STATUS_CLASS);
 let state = { overview: null, solutions: [], events: [], view: "overview", platform: "" };
 
@@ -668,7 +685,15 @@ const chip = (status, label) => el("span", { class: "chip " + (STATUS_CLASS[stat
 
 // ---------------------------------------------------------------- Manila time helpers
 const TZ = "Asia/Manila";
-const fmt = (iso, o) => iso ? new Date(iso).toLocaleString("en-PH", { timeZone: TZ, ...o }) : "";
+// One formatter per format: building one costs about half a millisecond, which added up to
+// seconds on a list of 1,500 solutions.
+const FMT = new Map();
+function fmt(iso, o = {}) {
+  if (!iso) return "";
+  const k = JSON.stringify(o);
+  if (!FMT.has(k)) FMT.set(k, new Intl.DateTimeFormat("en-PH", { timeZone: TZ, ...o }));
+  return FMT.get(k).format(new Date(iso));
+}
 const timeOf = iso => fmt(iso, { hour: "2-digit", minute: "2-digit", hour12: false });
 const dayKey = iso => fmt(iso, { year: "numeric", month: "2-digit", day: "2-digit" });
 function when(iso) {
@@ -712,12 +737,23 @@ function show(view) {
   document.querySelectorAll("[data-view]").forEach(b => b.dataset.view === view ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
   $("#page-title").textContent = TITLES[view];
   renderHeader();
+  if (view === "solutions") renderSolutions();
   if (view === "activity") loadEvents();
   if (view === "settings") fillSettings(true);
   window.scrollTo({ top: 0 });
 }
+// 1-4 switch views. Never while typing, with a modifier held, or with a dialog open; no animation.
+const VIEW_KEYS = { "1": "overview", "2": "solutions", "3": "activity", "4": "settings" };
+document.addEventListener("keydown", e => {
+  const v = VIEW_KEYS[e.key], t = e.target;
+  if (!v || e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
+  if (t.closest("input, select, textarea, [contenteditable]") || document.querySelector("dialog[open]")) return;
+  e.preventDefault();
+  if (state.view !== v) show(v);
+});
 
 // ---------------------------------------------------------------- data loading
+let solutionsSig = "", solutionsChanged = true;
 async function loadAll() {
   const epoch = themeEpoch;   // a theme picked while this request runs wins over its (older) answer
   const [o, s] = await Promise.all([API("/api/overview"), API("/api/solutions")])
@@ -730,13 +766,19 @@ async function loadAll() {
   syncPlatformFilters();
   // follow a theme picked in the other window (web or desktop) without fighting a save in progress
   if (epoch === themeEpoch && !themeSaving && o.data.theme && o.data.theme !== document.documentElement.dataset.theme) applyTheme(o.data.theme);
-  if (s.status === 200) state.solutions = s.data;
+  if (s.status === 200) {
+    const sig = JSON.stringify(s.data);
+    solutionsChanged = sig !== solutionsSig; solutionsSig = sig;
+    state.solutions = s.data;
+  }
   renderAll();
 }
 function renderAll() {
   renderPennant(); renderHeader(); renderRun();
   renderBulletin(); renderTide(); renderStations(); renderFigures(); renderHistory(); renderFeed();
-  renderSolutions(); fillSettings(false); renderAutomation(); renderDevices();
+  if (state.view === "solutions" && solutionsChanged) renderSolutions();   // drawn when shown, and redrawn only when it changed
+  solutionsChanged = false;
+  fillSettings(false); renderAutomation(); renderDevices();
   $("#nav-sol-count").textContent = state.solutions.length || "";
 }
 
@@ -748,10 +790,12 @@ function automationState() {
     return { cls: "syncing", label: scanning ? "Scanning now" : "Syncing now",
       sub: a.running ? `${scanning ? "checking GitHub" : "uploading"} since ${timeOf(a.running.started)}` : "started from the dashboard" };
   }
-  if (t.configured === false) return { cls: "off", label: "Not scheduled", sub: "No daily task is installed" };
-  if (t.state === "Disabled") return { cls: "paused", label: "Automation paused", sub: "Scheduled runs are off" };
+  const last = t.last ? ` · last ran ${when(t.last)}` : "";
+  if (t.configured === false) return { cls: "off", label: "Not scheduled", sub: "No daily task installed · runs only when you start them" };
+  if (t.state === "Disabled") return { cls: "paused", label: "Automation paused", sub: "No scheduled runs until you resume" + last };
   if (!t.configured) return { cls: "off", label: "Status unknown", sub: t.error || "Task Scheduler did not answer" };
-  return { cls: "active", label: "Automation active", sub: t.next ? `Next run ${when(t.next)}` : "Runs daily and at sign-in" };
+  return { cls: "active", label: "Automation active",
+    sub: t.next ? `Next run ${when(t.next)} · in ${until(t.next)}` : "Runs at sign-in and unlock" + last };
 }
 function renderPennant() {
   const s = automationState();
@@ -859,6 +903,7 @@ function conditions() {
   const notes = [];
   if (!checks.length || checks.some(([, ch]) => !ch)) notes.push("not every repository has been checked yet; run a scan");
   if (c["Unable to Verify"] > 0) notes.push(`${c["Unable to Verify"]} could not be verified`);
+  if (c["Needs you"] > 0) notes.push(`${c["Needs you"]} solution${c["Needs you"] === 1 ? "" : "s"} need${c["Needs you"] === 1 ? "s" : ""} you before they can be published (Solutions → Needs you)`);
   access.forEach(([p, ch]) => notes.push(`${PLATFORM[p]}: ${ch.access}`));
   if (t.state === "Disabled") notes.push("automation is paused");
   if (t.configured === false) notes.push("no scheduled task is installed");
@@ -869,7 +914,7 @@ function conditions() {
   if (notes.length) return { cls: "caution", title: "Caution · needs a look", detail: notes.join(" · ") };
   const ch = checks.map(([, x]) => x.time).sort().pop();
   return { cls: "fair", title: "Fair conditions · everything checked out",
-    detail: `Both repositories verified on GitHub ${when(ch)} · nothing failed · ${o.quota.remaining} upload${o.quota.remaining === 1 ? "" : "s"} left today` };
+    detail: `${checks.length === 2 ? "Both repositories" : checks.length === 1 ? "Your repository" : `All ${checks.length} repositories`} verified on GitHub ${when(ch)} · nothing failed · ${o.quota.remaining} upload${o.quota.remaining === 1 ? "" : "s"} left today` };
 }
 function renderBulletin() {
   const b = conditions(), box = $("#bulletin");
@@ -878,7 +923,17 @@ function renderBulletin() {
     b.steps ? el("ol", { class: "setup-steps" }, b.steps.map(st => el("li", { class: st.done ? "done" : "" },
       el("span", { class: "mark", "aria-hidden": "true" }, st.done ? "✓" : ""),
       el("span", { class: "step" }, el("span", { class: "sr" }, st.done ? "Done: " : "To do: "), st.label),
-      st.done ? null : el(st.cmd ? "code" : "span", { class: "how" }, st.how)))) : null));
+      st.done ? null : el(st.cmd ? "code" : "span", { class: "how" }, st.how)))) : null,
+    b.steps ? setupWhere() : null));
+}
+// Before the first upload: one example destination per repository, to check the layout now.
+function setupWhere() {
+  const o = state.overview, ex = Object.entries(o.examples || {}).filter(([, path]) => path);
+  if (!ex.length) return null;
+  const repoOf = p => (o.repositories || {})[p] || "";
+  return [el("h3", { class: "setup-where-h" }, "Where your first uploads will go"),
+    el("dl", { class: "setup-where" }, ...ex.flatMap(([p, path]) => [el("dt", {}, PLATFORM[p]),
+      el("dd", {}, repoOf(p) ? el("span", {}, repoOf(p) + "/") : null, path)]))];
 }
 let tideDrawn = false;
 function renderTide() {
@@ -899,11 +954,12 @@ function renderTide() {
     s.append(svg("text", { class: "tide-tick", x: x(h * 60), y: H - 10, "text-anchor": h === 0 ? "start" : h === 24 ? "end" : "middle" }, h === 6 && !narrow ? "06:00 run" : String(h).padStart(2, "0") + (narrow ? "" : ":00")));
   }
   s.append(svg("line", { class: "tide-axis", x1: left, x2: W - right, y1: H - bot, y2: H - bot }));
-  if (q.limit > 0) {
-    s.append(svg("line", { class: "tide-limit", x1: left, x2: W - right, y1: y(q.limit), y2: y(q.limit) }));
-    s.append(svg("text", { class: "tide-label", x: W - right, y: y(q.limit) - 7, "text-anchor": "end" }, `limit ${q.limit}`));
-  }
   const nowM = manilaMinutes(new Date().toISOString());
+  if (q.limit > 0) {   // keep the limit label clear of the "now" label above the plot
+    const atLeft = nowM > 720;
+    s.append(svg("line", { class: "tide-limit", x1: left, x2: W - right, y1: y(q.limit), y2: y(q.limit) }));
+    s.append(svg("text", { class: "tide-label", x: atLeft ? left : W - right, y: y(q.limit) - 7, "text-anchor": atLeft ? "start" : "end" }, `limit ${q.limit}`));
+  }
   // stepped tide: flat water, then a short swell up at each verified upload
   // Truth first: the last step lands exactly at the last upload's real time (never after
   // "now"); uploads in the same minute stack leftward 5px apart instead of drifting forward.
@@ -952,18 +1008,22 @@ function renderStations() {
     const ch = o.checks[p], c = platformCounts(p);
     const repo = state.solutions.find(r => r.platform === p)?.repository || "";
     const st = !ch ? chip("unverified", "Not checked yet") : ch.repo_ok ? chip("Published", "GitHub OK") : chip("Failed", "Check failed");
-    const seg = el("div", { class: "seg", role: "img", "aria-label": `${c.Published} published, ${c.Missing} missing, ${c.Failed} failed, ${c["Unable to Verify"]} unverified of ${c.total}` },
-      ...[["s-pub", c.Published], ["s-pend", c.Pending], ["s-miss", c.Missing], ["s-fail", c.Failed], ["s-unv", c["Unable to Verify"]]]
-        .filter(([, v]) => v).map(([k, v]) => el("i", { class: k, style: `width:${(v / Math.max(c.total, 1)) * 100}%` })));
-    const days = o.quota.limit ? Math.ceil(c.Missing / o.quota.limit) : null;
+    const ready = c["Ready to publish"], you = c["Needs you"], unv = c["Unable to Verify"];
+    const seg = !ch ? el("div", { class: "seg never", "aria-hidden": "true" })
+      : el("div", { class: "seg", role: "img", "aria-label": `${c.Published} published, ${ready} ready to publish, ${you} need you, ${c.Failed} failed, ${unv} unverified, of ${c.total}` },
+        ...[["s-pub", c.Published], ["s-pend", c.Pending], ["s-ready", ready], ["s-you", you], ["s-fail", c.Failed], ["s-unv", unv]]
+          .filter(([, v]) => v).map(([k, v]) => el("i", { class: k, style: `width:${(v / Math.max(c.total, 1)) * 100}%` })));
+    const value = !ch ? el("span", { class: "seg-val" }, "never checked")
+      : el("span", { class: "seg-val num" }, el("b", {}, c.Published), ` of ${c.total} published`);
+    const days = o.quota.limit ? Math.ceil(ready / o.quota.limit) : null;
     return el("div", { class: "station" },
       el("div", { class: "station-head" }, el("h3", {}, repo ? el("a", { href: repo, target: "_blank", rel: "noopener" }, repo.replace("https://github.com/", "")) : PLATFORM[p]), st),
-      seg,
-      el("div", { class: "station-facts num" }, el("span", {}, el("b", {}, c.Published), " published"), el("span", {}, el("b", {}, c.Missing), " missing"),
-        c.Failed ? el("span", {}, el("b", {}, c.Failed), " failed") : null, c["Unable to Verify"] ? el("span", {}, el("b", {}, c["Unable to Verify"]), " unverified") : null,
-        el("span", {}, "of ", el("b", {}, c.total))),
+      el("div", { class: "seg-row" }, seg, value),
+      ch ? el("div", { class: "station-facts num" }, el("span", {}, el("b", {}, ready), " ready to publish"),
+        you ? el("span", {}, el("b", {}, you), " need you") : null,
+        c.Failed ? el("span", {}, el("b", {}, c.Failed), " failed") : null, unv ? el("span", {}, el("b", {}, unv), " unverified") : null) : null,
       el("div", { class: "station-note" }, ch ? `${accessText(p, ch.access)} · checked ${when(ch.time)}` : "Run a scan to check this repository",
-        days != null && c.Missing ? ` · about ${days} day${days === 1 ? "" : "s"} of uploads left` : ""));
+        days != null && ready ? ` · about ${days} day${days === 1 ? "" : "s"} of uploads left` : ""));
   }));
 }
 // Engine wording -> the product's own words
@@ -985,15 +1045,18 @@ function evidenceText(e) {
 const arrows = s => String(s).replace(/ -> /g, " → ");
 function renderFigures() {
   const o = state.overview, c = o.counts, q = o.quota;
-  const days = q.limit ? Math.ceil(c.Missing / q.limit) : null;
+  const ready = c["Ready to publish"], you = c["Needs you"];
+  const days = q.limit ? Math.ceil(ready / q.limit) : null;
   const badChecks = Object.values(o.checks).filter(ch => ch && !ch.repo_ok).length;
   const quiet = !c.Pending && !c.Failed && !c["Unable to Verify"];
+  const verifiedAt = o.last_scan || Object.values(o.checks).map(ch => ch && ch.time).filter(Boolean).sort().pop();
   const figs = [
     ["Discovered", state.overview.total, `completed on ${platformList()}`],
-    ["Published", c.Published, `verified on GitHub ${when(o.last_scan)}`],
-    ["Missing", c.Missing, !c.Missing ? "nothing waiting" : days != null ? `queued · about ${days} day${days === 1 ? "" : "s"} at ${q.limit}/day` : "uploads paused (limit 0)"],
-    ...(quiet && badChecks ? [["Needs attention", `${badChecks} repo${badChecks === 1 ? "" : "s"}`, "GitHub check failed · see the banner above", "alert"]]
-      : quiet ? [["Needs attention", "Nothing", "0 pending · 0 failed · 0 unverified", "calm"]] : [
+    ["Published", c.Published, verifiedAt ? `verified on GitHub ${when(verifiedAt)}` : "verified on GitHub"],
+    ["Ready to publish", ready, !ready ? "nothing waiting" : days != null ? `uploads itself · about ${days} day${days === 1 ? "" : "s"} at ${q.limit}/day` : "uploads paused (limit 0)"],
+    ["Needs you", you, you ? "review, conflict or unclear match · see Solutions" : "nothing waiting on you", you ? "warn" : ""],
+    ...(quiet && badChecks ? [["Health", `${badChecks} repo${badChecks === 1 ? "" : "s"}`, "GitHub check failed · see the banner above", "alert"]]
+      : quiet ? [["Health", "All clear", "0 pending · 0 failed · 0 unverified", "calm"]] : [
       ["Pending", c.Pending, c.Pending ? "uploading or waiting to verify" : "nothing in flight"],
       ["Failed", c.Failed, c.Failed ? "see Solutions → Failed" : "no errors recorded", c.Failed ? "alert" : ""],
       ["Unable to verify", c["Unable to Verify"], c["Unable to Verify"] ? "GitHub could not be checked" : "every status confirmed", c["Unable to Verify"] ? "warn" : ""]]),
@@ -1031,24 +1094,31 @@ function renderStatusOptions() {
     ...STATUSES.map(s => el("option", { value: s }, `${s} (${state.solutions.filter(r => r.github_status === s).length})`)));
   fStatus.value = cur;
 }
-$("#f-search").oninput = renderSolutions; fStatus.oninput = renderSolutions;
+// The table draws PAGE rows at a time; filters and search always cover every solution.
+const PAGE = 200;
+let shown = PAGE;
+const refilter = () => { shown = PAGE; renderSolutions(); };
+$("#f-search").oninput = refilter; fStatus.oninput = refilter;
 $("#f-platform").addEventListener("click", ev => {   // buttons are added once the platforms are known
   const b = ev.target.closest("button");
   if (!b) return;
   state.platform = b.dataset.v;
   document.querySelectorAll("#f-platform button").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
-  renderSolutions();
+  refilter();
 });
 function renderSolutions() {
   renderStatusOptions();
   const p = state.platform, st = fStatus.value, q = $("#f-search").value.trim().toLowerCase();
   const rows = state.solutions.filter(s => (!p || s.platform === p) && (!st || s.github_status === st) && (!q || (s.title || "").toLowerCase().includes(q)));
   const body = $("#sol-body");
-  $("#sol-count").textContent = state.solutions.length ? `${rows.length} of ${state.solutions.length}` : "";
+  const n = Math.min(shown, rows.length);
+  $("#sol-count").textContent = !state.solutions.length ? ""
+    : n < rows.length ? `showing ${n} of ${rows.length} matching · ${state.solutions.length} in all` : `${rows.length} of ${state.solutions.length}`;
   if (!state.solutions.length) { body.replaceChildren(el("tr", {}, el("td", { colspan: 6, class: "empty" }, el("strong", {}, "No solutions recorded yet"), "Go to Overview and run Scan solutions."))); return; }
   if (!rows.length) { body.replaceChildren(el("tr", {}, el("td", { colspan: 6, class: "empty" }, el("strong", {}, "Nothing matches these filters"),
     el("button", { class: "btn", onclick: clearFilters }, "Clear filters")))); return; }
-  body.replaceChildren(...rows.map(s => {
+  const more = rows.length - n;
+  body.replaceChildren(...rows.slice(0, n).map(s => {
     const tr = el("tr", { class: "row", tabindex: "0", "aria-label": `${s.title}, ${PLATFORM[s.platform]}, ${s.github_status}. Open details` },
       el("td", { class: "c-name" }, el("span", { class: "sol-name" }, s.title),
         el("span", { class: "sol-sub", title: s.remote_paths[0] || s.note }, s.remote_paths[0] || s.note || "destination decided after download")),
@@ -1059,7 +1129,11 @@ function renderSolutions() {
       el("td", { class: "c-hide num muted" }, when(s.last_checked)));
     tr.onclick = () => details(s); tr.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); details(s); } };
     return tr;
-  }));
+  }), ...(more ? [el("tr", {}, el("td", { colspan: 6, class: "more" },
+    el("button", { class: "btn", onclick: () => { const first = n; shown += PAGE; renderSolutions(); $("#sol-body").rows[first]?.focus(); } },
+      `Show ${Math.min(PAGE, more)} more`),
+    more > PAGE ? el("button", { class: "btn quiet", onclick: () => { const first = n; shown = Infinity; renderSolutions(); $("#sol-body").rows[first]?.focus(); } },
+      `Show all ${rows.length}`) : null))] : []));
 }
 function clearFilters() { $("#f-search").value = ""; fStatus.value = ""; document.querySelector('#f-platform [data-v=""]').click(); }
 function details(s) {

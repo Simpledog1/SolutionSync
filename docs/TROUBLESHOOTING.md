@@ -111,9 +111,9 @@ dry run.
 
 ## Solutions and uploads
 
-**A solution shows as missing, but it is on GitHub (or the reverse).** Your copy is in a different
+**A solution shows as Ready to publish or Needs you, but it is on GitHub (or the reverse).** Your copy is in a different
 folder with different code, or GitHub couldn't be reached (then it reads **Unable to Verify**,
-never Missing). Open the solution on the dashboard's **Solutions** page to see the exact paths
+never as not on GitHub). Open the solution on the dashboard's **Solutions** page to see the exact paths
 compared, and run `git -C <repo folder> pull` so your local copy is current. SolutionSync never
 moves or renames files; move them yourself if needed, then click **Refresh GitHub status**.
 
