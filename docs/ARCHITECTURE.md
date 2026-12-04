@@ -1,7 +1,7 @@
 # Architecture
 
 ```
-SolutionSyncAutomation/
+SolutionSync/
   config.json              settings (no secrets): repo paths, remotes, quota, folder mapping
   solsync/
     __main__.py            command line: run, status, check, reset-item, inspect-export
@@ -9,15 +9,19 @@ SolutionSyncAutomation/
     config.py              loads config.json; Manila date helper
     ledger.py              SQLite state: quota ledger, item history, rotation pointer
     lock.py                single-run lock (released by Windows if the process dies)
+    platforms.py           one adapter per platform: discovery, source download, folder rule
     exercism_source.py     Exercism API (same endpoints as the official CLI)
     hackerrank_source.py   reads the official HackerRank account export
-    credentials.py         reads the Exercism token from Windows Credential Manager
+    codeforces_source.py   Codeforces API (signed user.status with your own key)
+    inbox_source.py        reads solutions you saved in the local inbox folder
+    credentials.py         reads tokens and keys from Windows Credential Manager
     matching.py            already-uploaded detection, safe names, static validation
     gitsync.py             every Git command the tool runs (and nothing destructive)
     shared.py              optional multi-device mode: HTTPS client for the shared database
   shared/schema.sql        the shared database (Supabase/PostgreSQL): tables, functions, permissions
   scripts/                 install/uninstall the scheduled task
   tests/                   unit + end-to-end tests on throwaway Git repos
+  docs/                    user, platform, design and development documentation
   state/  logs/  inbox/    private runtime data (git-ignored)
 ```
 
@@ -72,7 +76,7 @@ scripts/build_desktop.ps1  build: private venv -> PyInstaller -> zip -> installe
 
 ## Multi-device mode (optional)
 
-See [MULTI_DEVICE.md](MULTI_DEVICE.md) for setup. With a `"shared"` section in `config.json`:
+See [MULTI_DEVICE_SETUP.md](MULTI_DEVICE_SETUP.md) for setup. With a `"shared"` section in `config.json`:
 
 - **The shared database is the authority for counting.** `Ledger` sends the quota and
   upload-batch calls (`reserve`, `set_batch`, `open_batches`, `move_batch_to_day`) to

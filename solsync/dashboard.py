@@ -23,7 +23,7 @@ from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import __version__
+from . import __version__, platforms
 from .config import (DEFAULT_THEME, FROZEN, MANILA, PROJECT_ROOT, ConfigError, data_root,
                      load_config, manila_day, manila_now, save_daily_limit, save_theme)
 from .ledger import Ledger
@@ -32,22 +32,28 @@ TASK_NAME = "SolutionSync Daily"
 HIGH_LIMIT_WARNING = 8   # saving more than this asks for confirmation first
 PAGE = Path(__file__).with_name("dashboard.html")
 
-PUBLISHED, MISSING, PENDING, FAILED, UNVERIFIED = (
-    "Published", "Missing", "Pending", "Failed", "Unable to Verify")
+PUBLISHED, READY, NEEDS_YOU, PENDING, FAILED, UNVERIFIED = (
+    "Published", "Ready to publish", "Needs you", "Pending", "Failed", "Unable to Verify")
+STATUSES = (PUBLISHED, READY, NEEDS_YOU, PENDING, FAILED, UNVERIFIED)
 FAILED_STATES = {"upload_failed", "retrieval_failed", "missing_source"}
 PUBLISHED_STATES = {"already_present", "uploaded_verified"}
+# Not on GitHub yet, and the engine uploads these by itself as the daily limit allows.
+# Everything else that is not on GitHub (review, conflict, ambiguous match) waits for you.
+READY_STATES = {"eligible", "deferred_quota", "needs_source"}
 
 
 # ---------------------------------------------------------------- data
 def github_status(item_status: str, pending: bool, check: dict | None) -> str:
-    """Publication status for one solution. Never "Missing" without a successful remote check."""
+    """Publication status for one solution. Never "not on GitHub" without a successful remote check."""
     if pending:
         return PENDING
     if item_status in FAILED_STATES:
         return FAILED
     if not check or not check.get("repo_ok"):
         return UNVERIFIED  # GitHub unreachable, auth failed, or never checked
-    return PUBLISHED if item_status in PUBLISHED_STATES else MISSING
+    if item_status in PUBLISHED_STATES:
+        return PUBLISHED
+    return READY if item_status in READY_STATES else NEEDS_YOU
 
 
 def next_reset(now: datetime | None = None) -> str:
@@ -81,13 +87,38 @@ def current_run(state_dir: Path) -> dict | None:
     return info if _pid_alive(int(info.get("pid", 0))) else None
 
 
-_task_cache: dict = {"at": 0.0, "info": None}
+_task_cache: dict = {"at": 0.0, "info": None, "refreshing": False}
+_task_lock = threading.Lock()
+TASK_TTL = 60   # seconds; reading Task Scheduler starts PowerShell, which takes 1-3 s
 
 
 def task_info() -> dict:
-    """Windows Task Scheduler state of the daily task (cached for 15 s)."""
-    if time.time() - _task_cache["at"] < 15 and _task_cache["info"]:
-        return _task_cache["info"]
+    """Windows Task Scheduler state of the daily task.
+
+    Asking Task Scheduler means starting PowerShell, which is slow. So after the first
+    answer, a request never waits for it: an answer older than TASK_TTL is returned as is
+    while a fresh one is read in the background for the next request.
+    """
+    with _task_lock:
+        info = _task_cache["info"]
+        if info is not None:
+            if time.time() - _task_cache["at"] >= TASK_TTL and not _task_cache["refreshing"]:
+                _task_cache["refreshing"] = True
+                threading.Thread(target=_refresh_task_info, daemon=True).start()
+            return info
+    return _refresh_task_info()   # first request: nothing to show yet
+
+
+def _refresh_task_info() -> dict:
+    try:
+        info = _read_task_info()
+        _task_cache.update(at=time.time(), info=info)
+        return info
+    finally:
+        _task_cache["refreshing"] = False
+
+
+def _read_task_info() -> dict:
     ps = (f"$t = Get-ScheduledTask -TaskName '{TASK_NAME}' -ErrorAction SilentlyContinue; "
           "if (-not $t) { '{\"configured\": false}'; exit }; $i = $t | Get-ScheduledTaskInfo; "
           "[pscustomobject]@{configured=$true; state=[string]$t.State; "
@@ -100,7 +131,6 @@ def task_info() -> dict:
         info = json.loads(out.stdout.strip() or '{"configured": false}')
     except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
         info = {"configured": None, "error": f"could not read Task Scheduler: {exc}"}
-    _task_cache.update(at=time.time(), info=info)
     return info
 
 
@@ -110,7 +140,7 @@ def set_automation(paused: bool) -> tuple[bool, str]:
                           f"{verb}-ScheduledTask -TaskName '{TASK_NAME}' | Out-Null"],
                          capture_output=True, text=True, timeout=60,
                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    _task_cache["at"] = 0.0
+    _refresh_task_info()   # the next overview shows the new state, not a cached one
     if out.returncode != 0:
         return False, (out.stderr.strip().splitlines() or ["Task Scheduler refused the change"])[-1]
     return True, "Automation paused" if paused else "Automation resumed"
@@ -160,12 +190,32 @@ def shared_view(cfg, ledger: Ledger) -> tuple[dict | None, dict]:
     return st, {"enabled": True, "state": state, "message": message, "last_ok": c["last_ok"], "stale": stale}
 
 
+def _local_tree(path: Path) -> tuple[set[str], set[str]]:
+    """Every file and folder in a local repository, as "a/b/c" paths (one walk, not one
+    stat per solution: that cost ~0.2 s per request at 1,500 solutions)."""
+    files: set[str] = set()
+    dirs: set[str] = set()
+    for here, subdirs, names in os.walk(path):
+        subdirs[:] = [d for d in subdirs if d != ".git"]
+        rel = os.path.relpath(here, path).replace(os.sep, "/")
+        prefix = "" if rel == "." else rel + "/"
+        dirs.update(_fold(prefix + d) for d in subdirs)
+        files.update(_fold(prefix + n) for n in names)
+    return files, dirs
+
+
+def _fold(path: str) -> str:
+    """Windows paths ignore letter case."""
+    return path.lower() if os.name == "nt" else path
+
+
 def solutions(cfg, ledger: Ledger, shared_state: dict | None = None) -> list[dict]:
     if cfg.shared_url:   # this device's unfinished uploads, as the shared service last confirmed them
         pending = {c["item_key"] for c in (shared_state or {}).get("claims", []) if c["me"]}
     else:
         pending = {b["item_key"] for p in cfg.repos for b in ledger.open_batches(p)}
     checks = {p: json.loads(ledger.get_meta(f"check:{p}", "null")) for p in cfg.repos}
+    trees = {p: _local_tree(r.path) for p, r in cfg.repos.items()}
     rows = []
     for r in ledger.db.execute("SELECT * FROM items ORDER BY platform, title"):
         repo = cfg.repos.get(r["platform"])
@@ -173,18 +223,19 @@ def solutions(cfg, ledger: Ledger, shared_state: dict | None = None) -> list[dic
             continue
         status = github_status(r["status"] or "", r["item_key"] in pending, checks.get(r["platform"]))
         dests = [d for d in (r["dest"] or "").split(";") if d]
-        local = [repo.path / d for d in dests]
+        files, dirs = trees[r["platform"]]
+        local = [os.path.join(repo.path, d.replace("/", os.sep)) for d in dests]
         remote = repo.remote_url.removesuffix(".git").rstrip("/")
         link = None
         if status == PUBLISHED and dests:
-            kind = "tree" if local[0].is_dir() else "blob"
+            kind = "tree" if _fold(dests[0]) in dirs else "blob"
             link = f"{remote}/{kind}/{repo.branch}/{urllib.parse.quote(dests[0])}"
         rows.append({
             "key": r["item_key"], "platform": r["platform"], "title": r["title"],
             "language": r["language"], "github_status": status, "engine_status": r["status"],
-            "local_status": ("Present" if local and all(p.exists() for p in local)
+            "local_status": ("Present" if dests and all(_fold(d) in files or _fold(d) in dirs for d in dests)
                              else "Not in local copy" if dests else "Unknown"),
-            "local_paths": [str(p) for p in local], "remote_paths": dests,
+            "local_paths": local, "remote_paths": dests,
             "repository": remote, "github_url": link, "last_checked": r["last_seen"],
             "note": r["note"] or "", "source_url": r["url"] or "", "evidence": r["evidence"] or "",
         })
@@ -198,6 +249,53 @@ def daily_history(ledger: Ledger, days: int, today: datetime | None = None) -> l
         "SELECT day, COUNT(*) FROM uploads WHERE status='verified' GROUP BY day").fetchall())
     return [{"day": str(d), "verified": counts.get(str(d), 0)}
             for d in (end - timedelta(days=i) for i in range(days - 1, -1, -1))]
+
+
+PLACEHOLDER = "YOUR-USERNAME"   # what config.example.json ships with
+
+
+def setup_steps(cfg, ledger: Ledger, task: dict) -> list[dict]:
+    """The first-run checklist. Every step is read from real state, never assumed.
+    "how" says what to do; "cmd" marks it as a PowerShell command to type."""
+    from .credentials import credential_exists
+    from .hackerrank_source import newest_export
+    repos = list(cfg.repos.values())
+    checks = [json.loads(ledger.get_meta(f"check:{p}", "null")) for p in cfg.repos]
+    inbox = cfg.hackerrank_inbox
+    schedule = ("Run install_task.ps1 with -Exe (see docs/DESKTOP.md)" if FROZEN else
+                "powershell -ExecutionPolicy Bypass -File scripts\\install_task.ps1 -Time 06:00")
+    steps = [
+        {"id": "config", "label": "Point config.json at your GitHub repositories",
+         "done": all(PLACEHOLDER not in r.remote_url for r in repos),
+         "how": f"Edit {cfg.root / 'config.json'}"},
+        {"id": "clone", "label": "Clone each repository to this PC",
+         "done": all((r.path / ".git").exists() for r in repos),
+         "how": "Use git clone <repository URL> to put each one in the folders named in config.json"},
+        {"id": "token", "label": "Store your Exercism API token",
+         "done": credential_exists(cfg.exercism_credential_target),
+         "how": f"cmdkey /generic:{cfg.exercism_credential_target} /user:exercism /pass", "cmd": True},
+        {"id": "export", "label": "Add your HackerRank data export",
+         "done": inbox.is_dir() and newest_export(inbox) is not None,
+         "how": f"Put the downloaded file in {inbox}"},
+    ]
+    if "codeforces" in cfg.repos:   # optional platform: a step only when it is configured
+        target = cfg.codeforces_credential_target
+        steps.append({"id": "codeforces", "label": "Store your Codeforces API key",
+                      "done": credential_exists(target),
+                      "how": f"cmdkey /generic:{target} /user:YOUR-API-KEY /pass", "cmd": True})
+    if "inbox" in cfg.repos:
+        steps.append({"id": "inbox", "label": "Create your local inbox folder",
+                      "done": cfg.inbox_folder.is_dir(),
+                      "how": f"New-Item -ItemType Directory -Force '{cfg.inbox_folder}'", "cmd": True})
+    return steps + [
+        {"id": "scan", "label": "Scan once with every repository verified",
+         "done": bool(checks) and all(c and c.get("repo_ok") for c in checks),
+         "how": "Use Scan solutions above, then check every repository shows OK"},
+        {"id": "uploads", "label": "Turn on uploads",
+         "done": cfg.uploads_enabled, "how": 'Set "uploads_enabled": true in config.json'},
+        {"id": "schedule", "label": "Schedule the daily run",
+         "done": bool(task.get("configured")), "how": schedule, "cmd": not FROZEN},
+    ]
 
 
 def overview(cfg, ledger: Ledger, rows: list[dict], shared_state: dict | None = None,
@@ -220,8 +318,7 @@ def overview(cfg, ledger: Ledger, rows: list[dict], shared_state: dict | None = 
             "SELECT updated_at AS ts, platform, item_key, file_path FROM uploads"
             " WHERE day=? AND status='verified' ORDER BY updated_at", (today,))]
         history = daily_history(ledger, 14)
-    counts = {s: sum(r["github_status"] == s for r in rows)
-              for s in (PUBLISHED, MISSING, PENDING, FAILED, UNVERIFIED)}
+    counts = {s: sum(r["github_status"] == s for r in rows) for s in STATUSES}
     task = task_info()
     run = current_run(cfg.state_dir)
     if run:
@@ -248,7 +345,14 @@ def overview(cfg, ledger: Ledger, rows: list[dict], shared_state: dict | None = 
         "automation": {"state": state, "task": task, "running": run,
                        "uploads_enabled": cfg.uploads_enabled},
         "checks": {p: json.loads(ledger.get_meta(f"check:{p}", "null")) for p in cfg.repos},
+        "platforms": {p: platforms.display_name(p) for p in platforms.ORDER if p in cfg.repos},
+        "statuses": list(STATUSES),
+        # where a first upload would land, so a new user can check the layout before it happens
+        "examples": {p: platforms.get(p).example_path(r) for p, r in cfg.repos.items()},
+        "repositories": {p: r.remote_url.strip().removesuffix(".git").rstrip("/").removeprefix("https://github.com/")
+                         for p, r in cfg.repos.items()},
         "theme": cfg.theme,
+        "setup": setup_steps(cfg, ledger, task),
         "shared": {**sync, **({
             "me": st["device"]["name"], "devices": st["devices"], "run": st.get("run"),
             "claims": st["claims"], "recent": st["recent"], "settings_version": st["settings"]["version"],
@@ -314,6 +418,10 @@ def make_handler(root: Path, jobs: JobRunner, port: int):
     allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
     class Handler(BaseHTTPRequestHandler):
+        # Headers and body go out as separate writes; with Nagle's algorithm on, Windows' delayed
+        # ACK held the body back about 200 ms on every request.
+        disable_nagle_algorithm = True
+
         def log_message(self, *args):  # keep the console quiet
             pass
 
@@ -321,6 +429,7 @@ def make_handler(root: Path, jobs: JobRunner, port: int):
             data = body if isinstance(body, bytes) else json.dumps(body).encode()
             self.send_response(code)
             self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.end_headers()
@@ -373,6 +482,11 @@ def make_handler(root: Path, jobs: JobRunner, port: int):
 
         def do_POST(self) -> None:
             if not self._allowed() or self.headers.get("Content-Type") != "application/json":
+                # Read (and drop) a small body first: on Windows, closing with unread data resets
+                # the connection and the caller may never see the 403.
+                length = self.headers.get("Content-Length", "0")
+                if length.isdigit() and int(length) <= 65536:
+                    self.rfile.read(int(length))
                 return self._send(403, {"error": "forbidden"})
             try:
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 2))
@@ -481,6 +595,8 @@ def make_server(root: Path, port: int) -> tuple[ThreadingHTTPServer, JobRunner]:
     jobs = JobRunner(root)
     server = ThreadingHTTPServer(("127.0.0.1", port), BaseHTTPRequestHandler)
     server.RequestHandlerClass = make_handler(root, jobs, server.server_address[1])
+    # read Task Scheduler while the page is still opening, so the first overview doesn't wait
+    threading.Thread(target=task_info, daemon=True).start()
     return server, jobs
 
 

@@ -62,7 +62,7 @@ class RepoConfig:
     path: Path
     remote_url: str
     branch: str
-    # Maps a language (HackerRank language or Exercism track slug) to the repo's top folder.
+    # Maps a language (Exercism track slug, Codeforces language family) to the repo's top folder.
     language_dirs: dict[str, str]
 
 
@@ -76,9 +76,14 @@ class Config:
     exercism_credential_target: str
     hackerrank_inbox: Path
     max_downloads_per_run: int = 10
+    # Codeforces is optional: it takes part only when repos.codeforces is set.
+    codeforces_handle: str = ""
+    codeforces_credential_target: str = "SolutionSync-Codeforces"
+    # The local inbox is optional too: it takes part only when repos.inbox is set.
+    inbox_folder: Path = Path("inbox/solutions")
     max_daily_limit: int = 20
     theme: str = "harbor"
-    # Multi-device mode (MULTI_DEVICE.md). Empty url = this device works alone, as before.
+    # Multi-device mode (docs/MULTI_DEVICE_SETUP.md). Empty url = this device works alone, as before.
     shared_url: str = ""
     shared_key: str = ""
     shared_credential: str = "SolutionSync-Device"
@@ -94,7 +99,7 @@ class ConfigError(Exception):
     pass
 
 
-DEFAULT_LIMIT = 4        # files per Manila day, both platforms combined
+DEFAULT_LIMIT = 4        # files per Manila day, all platforms combined
 DEFAULT_MAX_LIMIT = 20   # safety cap; change "max_daily_limit" in config.json to move it
 
 
@@ -156,11 +161,14 @@ def load_config(path: Path | None = None, root: Path | None = None) -> Config:
         raise ConfigError("max_daily_limit must be a whole number from 1 to 100")
     limit = validate_limit(raw.get("daily_limit", DEFAULT_LIMIT), max_limit)
 
+    from .platforms import ADAPTERS
     repos = {}
-    for platform in ("hackerrank", "exercism"):
+    for platform, adapter in ADAPTERS.items():
         r = raw.get("repos", {}).get(platform)
         if not r:
-            raise ConfigError(f"repos.{platform} is missing")
+            if adapter.required:
+                raise ConfigError(f"repos.{platform} is missing")
+            continue
         repo_path = Path(r["path"])
         if not repo_path.is_absolute():
             repo_path = root / repo_path
@@ -176,12 +184,16 @@ def load_config(path: Path | None = None, root: Path | None = None) -> Config:
 
     ex = raw.get("exercism", {})
     hr = raw.get("hackerrank", {})
+    cf = raw.get("codeforces") or {}
+    if "codeforces" in repos and not str(cf.get("handle") or "").strip():
+        raise ConfigError("codeforces.handle is missing (your Codeforces user name)")
     sh = raw.get("shared") or {}
     if sh.get("url") and not str(sh["url"]).startswith("https://"):
         raise ConfigError("shared.url must be the https:// address of your Supabase project")
     if sh.get("url") and not sh.get("key"):
         raise ConfigError("shared.key is missing (the project's publishable or anon key)")
     inbox = Path(hr.get("inbox", "inbox/hackerrank"))
+    solutions_inbox = Path(str((raw.get("inbox") or {}).get("folder") or "inbox/solutions"))
     return Config(
         root=root,
         daily_limit=limit,
@@ -192,6 +204,9 @@ def load_config(path: Path | None = None, root: Path | None = None) -> Config:
         exercism_credential_target=ex.get("credential_target", "SolutionSync-Exercism"),
         hackerrank_inbox=inbox if inbox.is_absolute() else root / inbox,
         max_downloads_per_run=int(raw.get("max_downloads_per_run", 10)),
+        inbox_folder=solutions_inbox if solutions_inbox.is_absolute() else root / solutions_inbox,
+        codeforces_handle=str(cf.get("handle") or "").strip(),
+        codeforces_credential_target=str(cf.get("credential_target") or "SolutionSync-Codeforces"),
         # cosmetic only: a missing or unknown value falls back instead of stopping the engine
         theme=raw.get("theme") if raw.get("theme") in THEMES else DEFAULT_THEME,
         shared_url=str(sh.get("url") or "").rstrip("/"),

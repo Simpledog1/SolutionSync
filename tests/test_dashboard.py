@@ -4,6 +4,7 @@ import os
 import re
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -153,14 +154,178 @@ class StatusTests(unittest.TestCase):
         ok = {"repo_ok": True}
         self.assertEqual(dashboard.github_status("already_present", False, ok), dashboard.PUBLISHED)
         self.assertEqual(dashboard.github_status("uploaded_verified", False, ok), dashboard.PUBLISHED)
-        self.assertEqual(dashboard.github_status("eligible", False, ok), dashboard.MISSING)
+        self.assertEqual(dashboard.github_status("eligible", False, ok), dashboard.READY)
         self.assertEqual(dashboard.github_status("upload_failed", False, ok), dashboard.FAILED)
         self.assertEqual(dashboard.github_status("eligible", True, ok), dashboard.PENDING)
+
+    def test_not_on_github_splits_into_ready_and_needs_you(self):
+        ok = {"repo_ok": True}
+        for s in ("eligible", "deferred_quota", "needs_source"):          # uploads by itself
+            self.assertEqual(dashboard.github_status(s, False, ok), dashboard.READY, s)
+        for s in ("needs_review", "conflict", "ambiguous_match"):         # never without you
+            self.assertEqual(dashboard.github_status(s, False, ok), dashboard.NEEDS_YOU, s)
+        self.assertEqual(dashboard.github_status("needs_review", False, None), dashboard.UNVERIFIED)
 
     def test_next_reset_is_manila_midnight(self):
         from datetime import datetime, timezone
         now = datetime(2026, 10, 25, 15, 59, tzinfo=timezone.utc)   # 23:59 Manila
         self.assertEqual(dashboard.next_reset(now), "2026-10-26T00:00:00+08:00")
+
+
+class LargeListTests(ProjectTestCase):
+    """Worst-case data: many solutions, long titles, folders with spaces (design proposal 3.6)."""
+
+    def test_local_copy_and_links_at_1500_solutions(self):
+        hr = self.root.parent / "hr"
+        (hr / ".git").mkdir(parents=True)
+        (hr / ".git" / "Python").mkdir()                       # never counted: inside .git
+        long_title = "A Very Long Challenge Name " * 8
+        # titles can be any length; folder names are capped at 100 characters (matching.safe_name)
+        on_disk = {0: f"Python/{long_title[:100].strip()}/1.py", 1: "Problem Solving (Python)/Plus Minus/1.py"}
+        for rel in on_disk.values():
+            (hr / rel).parent.mkdir(parents=True, exist_ok=True)
+            (hr / rel).write_text("x = 1")
+        led = Ledger(self.root / "state" / "solsync.db")
+        self.addCleanup(led.close)
+        for i in range(1500):
+            dest = on_disk.get(i, f"Python/Challenge {i}/1.py")
+            led.save_item(Candidate(platform="hackerrank", item_id=f"c{i}", title=long_title if i == 0 else f"C {i}",
+                                    language="python3", url="", method="t", evidence="t",
+                                    status="already_present", dest_paths=[dest]))
+        led.save_item(Candidate(platform="hackerrank", item_id="folder", title="Folder", language="python3", url="",
+                                method="t", evidence="t", status="already_present", dest_paths=["problem solving (python)"]))
+        led.set_meta("check:hackerrank", json.dumps({"repo_ok": True}))
+        start = time.perf_counter()
+        rows = {r["key"]: r for r in dashboard.solutions(self.cfg(), led)}
+        self.assertLess(time.perf_counter() - start, 1.5)        # was one stat per solution
+        self.assertEqual(len(rows), 1501)
+        self.assertEqual(rows["hackerrank:c0"]["local_status"], "Present")
+        self.assertEqual(rows["hackerrank:c1"]["local_status"], "Present")
+        self.assertEqual(rows["hackerrank:c2"]["local_status"], "Not in local copy")
+        self.assertIn("/blob/main/Python/A%20Very%20Long", rows["hackerrank:c0"]["github_url"])
+        if os.name == "nt":                                       # Windows ignores case, as Explorer does
+            self.assertIn("/tree/main/", rows["hackerrank:folder"]["github_url"])
+        self.assertTrue(rows["hackerrank:c1"]["local_paths"][0].endswith(os.path.join("Plus Minus", "1.py")))
+
+    def test_missing_repository_folder_is_not_an_error(self):
+        led = Ledger(self.root / "state" / "solsync.db")
+        self.addCleanup(led.close)
+        led.save_item(Candidate(platform="hackerrank", item_id="c", title="C", language="python3", url="",
+                                method="t", evidence="t", status="eligible", dest_paths=["Python/C/1.py"]))
+        self.assertEqual(dashboard.solutions(self.cfg(), led)[0]["local_status"], "Not in local copy")
+
+
+class SetupChecklistTests(ProjectTestCase):
+    """The first-run checklist reads every step from real state."""
+
+    def steps(self, cfg, led, task=None, credential=False):
+        with mock.patch("solsync.credentials.credential_exists", return_value=credential):
+            return {s["id"]: s["done"] for s in dashboard.setup_steps(cfg, led, task or {"configured": False})}
+
+    def test_fresh_template_has_nothing_done(self):
+        cfg = json.loads(json.dumps(BASE_CONFIG))
+        cfg["repos"]["hackerrank"]["remote_url"] = "https://github.com/YOUR-USERNAME/HackerRank-Problems.git"
+        self.config.write_text(json.dumps(cfg))
+        led = Ledger(self.root / "state" / "solsync.db")
+        self.addCleanup(led.close)
+        self.assertEqual(set(self.steps(self.cfg(), led).values()), {False})
+
+    def test_each_step_follows_the_real_state(self):
+        for name in ("hr", "ex"):
+            (self.root.parent / name / ".git").mkdir(parents=True)
+        inbox = self.root / "inbox" / "hackerrank"
+        inbox.mkdir(parents=True)
+        (inbox / "export.json").write_text("{}")
+        cfg = json.loads(json.dumps(BASE_CONFIG))
+        cfg["uploads_enabled"] = True
+        self.config.write_text(json.dumps(cfg))
+        led = Ledger(self.root / "state" / "solsync.db")
+        self.addCleanup(led.close)
+        led.set_meta("check:hackerrank", json.dumps({"repo_ok": True}))
+        led.set_meta("check:exercism", json.dumps({"repo_ok": False}))
+        done = self.steps(self.cfg(), led, {"configured": True}, credential=True)
+        self.assertEqual(done, {"config": True, "clone": True, "token": True, "export": True,
+                                "scan": False, "uploads": True, "schedule": True})
+        led.set_meta("check:exercism", json.dumps({"repo_ok": True}))
+        self.assertTrue(self.steps(self.cfg(), led, credential=True)["scan"])
+
+    def test_codeforces_step_only_when_configured(self):
+        led = Ledger(self.root / "state" / "solsync.db")
+        self.addCleanup(led.close)
+        self.assertNotIn("codeforces", self.steps(self.cfg(), led))
+        cfg = json.loads(json.dumps(BASE_CONFIG))
+        cfg["repos"]["codeforces"] = {"path": str(self.root.parent / "cf"),
+                                      "remote_url": "https://github.com/me/cf.git"}
+        cfg["codeforces"] = {"handle": "me"}
+        self.config.write_text(json.dumps(cfg))
+        with mock.patch("solsync.credentials._read", return_value=("the-key", "s3cret".encode("utf-16-le"))):
+            steps = dashboard.setup_steps(self.cfg(), led, {})
+        step = next(s for s in steps if s["id"] == "codeforces")
+        self.assertTrue(step["done"])
+        self.assertIn("/generic:SolutionSync-Codeforces", step["how"])
+        self.assertNotIn("s3cret", json.dumps(steps))
+        self.assertNotIn("the-key", json.dumps(steps))
+
+    def test_inbox_step_only_when_configured(self):
+        led = Ledger(self.root / "state" / "solsync.db")
+        self.addCleanup(led.close)
+        self.assertNotIn("inbox", self.steps(self.cfg(), led))
+        cfg = json.loads(json.dumps(BASE_CONFIG))
+        cfg["repos"]["inbox"] = {"path": str(self.root.parent / "more"),
+                                 "remote_url": "https://github.com/me/more.git"}
+        self.config.write_text(json.dumps(cfg))
+        self.assertFalse(self.steps(self.cfg(), led)["inbox"])
+        (self.root / "inbox" / "solutions").mkdir(parents=True)
+        self.assertTrue(self.steps(self.cfg(), led)["inbox"])
+
+    def test_checklist_never_carries_the_token(self):
+        led = Ledger(self.root / "state" / "solsync.db")
+        self.addCleanup(led.close)
+        with mock.patch("solsync.credentials._read", return_value=("exercism", "s3cret-token".encode("utf-16-le"))):
+            steps = dashboard.setup_steps(self.cfg(), led, {})
+        self.assertTrue(next(s for s in steps if s["id"] == "token")["done"])
+        self.assertNotIn("s3cret", json.dumps(steps))
+
+
+class TaskInfoCacheTests(unittest.TestCase):
+    """Task Scheduler is slow to ask, so requests after the first never wait for it."""
+
+    def setUp(self):
+        dashboard._task_cache.update(at=0.0, info=None, refreshing=False)
+        self.addCleanup(dashboard._task_cache.update, at=0.0, info=None, refreshing=False)
+
+    def test_first_call_reads_then_later_calls_use_the_cache(self):
+        with mock.patch.object(dashboard, "_read_task_info", return_value={"configured": True}) as read:
+            self.assertEqual(dashboard.task_info(), {"configured": True})
+            self.assertEqual(dashboard.task_info(), {"configured": True})
+        self.assertEqual(read.call_count, 1)
+
+    def test_stale_answer_is_returned_at_once_and_refreshed_in_the_background(self):
+        dashboard._task_cache.update(at=0.0, info={"configured": True, "state": "Ready"})
+        gate, done = threading.Event(), threading.Event()
+
+        def slow_read():
+            gate.wait(5)
+            done.set()
+            return {"configured": True, "state": "Disabled"}
+        with mock.patch.object(dashboard, "_read_task_info", side_effect=slow_read) as read:
+            self.assertEqual(dashboard.task_info()["state"], "Ready")    # did not wait
+            self.assertEqual(dashboard.task_info()["state"], "Ready")    # one refresh at a time
+            gate.set()
+            self.assertTrue(done.wait(5))
+            for _ in range(50):
+                if not dashboard._task_cache["refreshing"]:
+                    break
+                threading.Event().wait(0.02)
+            self.assertEqual(dashboard.task_info()["state"], "Disabled")
+        self.assertEqual(read.call_count, 1)
+
+    def test_pause_and_resume_show_the_new_state_immediately(self):
+        dashboard._task_cache.update(at=10**10, info={"configured": True, "state": "Ready"})
+        ok = mock.Mock(returncode=0, stderr="")
+        with mock.patch.object(dashboard.subprocess, "run", return_value=ok),              mock.patch.object(dashboard, "_read_task_info", return_value={"configured": True, "state": "Disabled"}):
+            self.assertTrue(dashboard.set_automation(True)[0])
+            self.assertEqual(dashboard.task_info()["state"], "Disabled")
 
 
 class QuotaTests(ProjectTestCase):
@@ -225,7 +390,7 @@ class HttpTests(ProjectTestCase):
     def setUp(self):
         super().setUp()
         led = Ledger(self.root / "state" / "solsync.db")
-        for i, status in enumerate(["already_present", "eligible", "upload_failed"]):
+        for i, status in enumerate(["already_present", "eligible", "upload_failed", "conflict"]):
             led.save_item(Candidate(platform="hackerrank", item_id=f"c{i}:python", title=f"Challenge {i}",
                                     language="python3", url="", method="t", evidence="t",
                                     status=status, dest_paths=[f"Python/Challenge {i}/1.py"]))
@@ -261,18 +426,22 @@ class HttpTests(ProjectTestCase):
     def test_13_overview_shows_real_data(self):
         code, o = self.call("/api/overview")
         self.assertEqual(code, 200)
-        self.assertEqual(o["total"], 3)
-        self.assertEqual(o["counts"]["Published"], 1)
-        self.assertEqual(o["counts"]["Missing"], 1)
-        self.assertEqual(o["counts"]["Failed"], 1)
+        self.assertEqual(o["total"], 4)
+        self.assertEqual(o["counts"], {"Published": 1, "Ready to publish": 1, "Needs you": 1, "Pending": 0,
+                                       "Failed": 1, "Unable to Verify": 0})
+        self.assertEqual(o["statuses"], list(o["counts"]))
         self.assertEqual(o["quota"], {**o["quota"], "limit": 4, "uploaded_today": 1, "remaining": 3})
         self.assertEqual(len(o["today_uploads"]), 1)          # the one verified upload today
         self.assertEqual(o["history"][-1], {"day": manila_day(), "verified": 1})
         self.assertEqual(len(o["history"]), 14)
+        self.assertEqual(o["platforms"], {"hackerrank": "HackerRank", "exercism": "Exercism"})
+        self.assertEqual(o["examples"]["hackerrank"], "Problem Solving (Python)/Plus Minus/1.py")
+        self.assertTrue(o["examples"]["exercism"].endswith("/Bob/bob.py"))
+        self.assertNotIn("https://", "".join(o["repositories"].values()))
         code, rows = self.call("/api/solutions")
         published = next(r for r in rows if r["github_status"] == "Published")
         self.assertEqual(published["github_url"], "https://github.com/me/HR/blob/main/Python/Challenge%200/1.py")
-        self.assertIsNone(next(r for r in rows if r["github_status"] == "Missing")["github_url"])
+        self.assertIsNone(next(r for r in rows if r["github_status"] == "Ready to publish")["github_url"])
 
     def test_6_settings_saved_through_ui_are_what_the_engine_reads(self):
         code, r = self.call("/api/settings", {"daily_limit": 6})

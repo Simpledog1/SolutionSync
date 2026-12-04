@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS events (
     id          INTEGER PRIMARY KEY,
     ts          TEXT NOT NULL,     -- Manila time
-    platform    TEXT,              -- hackerrank | exercism | NULL (both / app)
+    platform    TEXT,              -- hackerrank | exercism | codeforces | NULL (all / app)
     operation   TEXT NOT NULL,     -- scan | sync | upload | quota | settings | automation
     status      TEXT NOT NULL,     -- info | success | warning | error
     message     TEXT NOT NULL      -- never contains secrets

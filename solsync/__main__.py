@@ -8,7 +8,7 @@
   inspect-export show the structure of your HackerRank export (no code or values)
   dashboard      open the local web dashboard (http://127.0.0.1:8765)
 
-  multi-device mode (MULTI_DEVICE.md):
+  multi-device mode (docs/MULTI_DEVICE_SETUP.md):
   shared status       connection, devices, shared quota and settings
   shared migrate      copy this device's local upload history to the shared database
   shared rename NAME  rename this device
@@ -107,7 +107,7 @@ def shared_command(cfg, action: str, name: str | None) -> int:
     from . import __version__
     from .shared import SharedError, make_shared, shared_repos
     if not cfg.shared_url:
-        print('Multi-device mode is off: config.json has no "shared" section. See MULTI_DEVICE.md.')
+        print('Multi-device mode is off: config.json has no "shared" section. See docs/MULTI_DEVICE_SETUP.md.')
         return runner.EXIT_PARTIAL
     try:
         sh = make_shared(cfg)
@@ -225,10 +225,12 @@ def main(argv: list[str] | None = None) -> int:
                     problems = [f"cannot reach GitHub: {exc}"]
             print(f"[{p}] repo: {'OK' if not problems else '; '.join(problems)}")
             ok &= not problems
-        st = {p: runner.PlatformState() for p in runner.PLATFORMS}
+        st = {p: runner.PlatformState() for p in runner.active(cfg)}
         runner.discover(cfg, st)
         for p, s in st.items():
             print(f"[{p}] platform: {s.access} ({len(s.candidates)} completed found)")
+            for n in s.notices:
+                print(f"[{p}]   note: {n}")
             ok &= s.access.startswith("ok")
         if cfg.shared_url:
             from . import __version__
@@ -267,7 +269,7 @@ def main(argv: list[str] | None = None) -> int:
               + (" (shared by all devices)" if shared else ""))
         print(f"Next platform in rotation: {ledger.get_meta('next_platform', 'hackerrank')}")
         print(f"Last successful upload: {ledger.get_meta('last_success', 'never')}")
-        for p in runner.PLATFORMS:
+        for p in runner.active(cfg):
             for b in ledger.open_batches(p):
                 print(f"Unfinished upload: {b['item_key']} ({b['status']}, day {b['day']})")
         rows = ledger.db.execute(

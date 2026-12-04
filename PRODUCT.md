@@ -15,9 +15,9 @@ automation is healthy and nothing failed.
 
 ## Product Purpose
 
-SolutionSync finds genuinely completed HackerRank and Exercism solutions, checks which
-are already on GitHub, and uploads the missing ones a few files per Philippine calendar
-day (default 4, shared across both platforms), verifying every upload against GitHub.
+SolutionSync finds genuinely completed HackerRank, Exercism and (optionally) Codeforces
+solutions, checks which are already on GitHub, and uploads the missing ones a few files per
+Philippine calendar day (default 4, shared across all platforms), verifying every upload against GitHub.
 Success: the user can tell in seconds that the system is running, what was published,
 and whether anything needs attention.
 

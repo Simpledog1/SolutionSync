@@ -76,9 +76,9 @@ once, so it uses the same settings and upload history (nothing is copied or rese
 It remembers this in `data-location.txt`. Delete that file to undo it.
 
 **New user?** The first launch creates a starter `config.json` in `%APPDATA%\SolutionSync`
-and opens that folder. Fill it in as described in the README's
-[Configure](README.md#3-configure) step, then open the app again. Your Exercism token goes
-into Windows Credential Manager exactly as in the README; no password or token is stored in
+and opens that folder. Fill it in as described in
+[Getting started → Create config.json](GETTING_STARTED.md#5-create-configjson), then open the app again. Your Exercism token goes
+into Windows Credential Manager exactly as in the [Exercism guide](platforms/EXERCISM.md#connect-your-account); no password or token is stored in
 the app or its files.
 
 ---
@@ -136,7 +136,7 @@ If the task runs the app (`-Exe`) and you moved the app, re-run the `install_tas
 | "could not open its window … WebView2" | Install the Evergreen WebView2 Runtime from Microsoft (link in the message), then open the app again. Meanwhile `py -m solsync dashboard` works in a browser. |
 | "config.json has a problem" | The message names the file and the problem. Fix it in Notepad; files saved with or without a BOM both work. |
 | Statuses say **Unable to Verify** / "Git was not found" | Install Git for Windows and check that `git` works in a new terminal. |
-| "No Exercism token" / "rejected the token" | Store or replace the token with `cmdkey`, as in [TROUBLESHOOTING.md](TROUBLESHOOTING.md). |
+| "No Exercism token" / "rejected the token" | Store or replace the token with `cmdkey`, as in [Troubleshooting](TROUBLESHOOTING.md#exercism-token-problems). |
 | The desktop app shows different data than the web dashboard | They are using different data folders. Run `SolutionSync.exe --data "<your folder>"` once. |
 | Nothing happens when opening it | It may already be open in the background finishing a sync. Wait a minute, or check Task Manager for `SolutionSync.exe`. |
 
