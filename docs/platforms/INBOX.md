@@ -1,7 +1,7 @@
 # Local inbox
 
 The local inbox uploads solutions **you saved yourself**, from any platform SolutionSync can't
-read directly (LeetCode, AtCoder, Codewars, a course, a book), into one GitHub repository (for
+read directly (LeetCode, AtCoder, [Codewars](CODEWARS.md), a course, a book), into one GitHub repository (for
 example `More-Problems`). It is **optional**: it takes part only when `repos.inbox` is in
 `config.json`.
 

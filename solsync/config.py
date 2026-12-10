@@ -81,6 +81,9 @@ class Config:
     codeforces_credential_target: str = "SolutionSync-Codeforces"
     # The local inbox is optional too: it takes part only when repos.inbox is set.
     inbox_folder: Path = Path("inbox/solutions")
+    # Optional: with a username, the inbox's Codewars folder is checked against your completed
+    # katas on Codewars (docs/platforms/CODEWARS.md). Empty = no check.
+    codewars_username: str = ""
     max_daily_limit: int = 20
     theme: str = "harbor"
     # Generated README section in each solution repository (docs/CONFIGURATION.md). Off by default.
@@ -207,6 +210,7 @@ def load_config(path: Path | None = None, root: Path | None = None) -> Config:
         hackerrank_inbox=inbox if inbox.is_absolute() else root / inbox,
         max_downloads_per_run=int(raw.get("max_downloads_per_run", 10)),
         inbox_folder=solutions_inbox if solutions_inbox.is_absolute() else root / solutions_inbox,
+        codewars_username=str((raw.get("codewars") or {}).get("username") or "").strip(),
         codeforces_handle=str(cf.get("handle") or "").strip(),
         codeforces_credential_target=str(cf.get("credential_target") or "SolutionSync-Codeforces"),
         # cosmetic only: a missing or unknown value falls back instead of stopping the engine

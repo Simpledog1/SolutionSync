@@ -132,6 +132,12 @@ def classify(c: Candidate, repo_files: dict[str, str], language_dirs: dict[str, 
         c.note = f"folder exists: {matches[0]} (not overwritten)"
         return
 
+    # Not on GitHub, but the platform could not confirm it (e.g. a Codewars kata that is not
+    # on your completed list): keep it out, and say why.
+    if c.hold:
+        c.status, c.note = NEEDS_REVIEW, c.hold
+        return
+
     # 3. Genuinely missing. We need the source to know file names and validate it.
     if not top:
         c.status, c.note = NEEDS_REVIEW, ("no folder rule: section unknown or language "

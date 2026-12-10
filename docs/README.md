@@ -13,7 +13,7 @@
 **Platforms**
 
 - [Platform index](platforms/README.md)
-- [HackerRank](platforms/HACKERRANK.md) · [Exercism](platforms/EXERCISM.md)
+- [HackerRank](platforms/HACKERRANK.md) · [Exercism](platforms/EXERCISM.md) · [Codewars](platforms/CODEWARS.md)
 - [Platform expansion research](platforms/PLATFORM_EXPANSION_RESEARCH.md)
 
 **Design**

@@ -6,6 +6,7 @@
 | **HackerRank** | Supported | Your account data export | [HACKERRANK.md](HACKERRANK.md) |
 | **Codeforces** | Supported, optional | Official API with your own API key | [CODEFORCES.md](CODEFORCES.md) |
 | **Local inbox** | Supported, optional | Files you save yourself, from any platform | [INBOX.md](INBOX.md) |
+| **Codewars** | Supported through the inbox, optional check | Your saved files, checked against your Codewars completed list | [CODEWARS.md](CODEWARS.md) |
 | Others | Evaluated | | [Research](PLATFORM_EXPANSION_RESEARCH.md) |
 
 All platforms share one daily upload limit and take turns when more than one has work

@@ -35,7 +35,8 @@ Yes, with the optional [multi-device mode](MULTI_DEVICE_SETUP.md): both PCs shar
 and one daily limit.
 
 **Will it support LeetCode, Codewars or other sites?**
-Not yet. Candidates are compared in
+Codewars works through the [local inbox](platforms/CODEWARS.md), with a check against your completed
+katas. Codeforces is supported directly. For the rest, candidates are compared in
 [platform expansion research](platforms/PLATFORM_EXPANSION_RESEARCH.md); several of them don't
 allow automated access to your solutions at all.
 

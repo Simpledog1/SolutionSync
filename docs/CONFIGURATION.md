@@ -20,6 +20,7 @@ change. It never contains passwords or tokens.
 | `repos.codeforces.language_dirs` | Codeforces language family → top folder ([details](platforms/CODEFORCES.md#repository-configuration)) | none | Families such as `cpp`, `python`, `java` | `config.json` |
 | `codeforces.handle` | Your Codeforces handle; required when `repos.codeforces` is set | not set | Your handle | `config.json` |
 | `codeforces.credential_target` | Credential Manager entry holding your Codeforces API key (user name) and secret (password) | `SolutionSync-Codeforces` | Any name you stored with `cmdkey` | `config.json` |
+| `codewars.username` | Your Codewars user name; when set, the inbox's `Codewars` folder is checked against your completed katas and uses their real names ([guide](platforms/CODEWARS.md)) | not set (no check) | Your Codewars profile name | `config.json` |
 | `inbox.folder` | Folder for solutions you save yourself; used when `repos.inbox` is set ([guide](platforms/INBOX.md)) | `inbox/solutions` | A folder path | `config.json` |
 | `exercism.credential_target` | Credential Manager entry holding your Exercism token | `SolutionSync-Exercism` | Any name you stored with `cmdkey` | `config.json` |
 | `exercism.api_base` | Exercism API address; leave as is | `https://api.exercism.org` | | `config.json` |

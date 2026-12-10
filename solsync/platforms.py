@@ -6,7 +6,7 @@ uploads stay the same for every platform.
 """
 from __future__ import annotations
 
-from . import codeforces_source, exercism_source, hackerrank_source, inbox_source
+from . import codeforces_source, codewars_source, exercism_source, hackerrank_source, inbox_source
 from .models import Candidate
 
 
@@ -131,6 +131,7 @@ class Inbox(Adapter):
             return None
         try:
             s.candidates, problems = inbox_source.read_inbox(folder)
+            problems += codewars_source.verify_inbox(cfg.codewars_username, s.candidates)
             s.records_seen = len(s.candidates)
         except OSError as exc:
             s.access, s.failures = f"inbox unreadable: {exc}", s.failures + 1

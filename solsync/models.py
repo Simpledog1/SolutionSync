@@ -34,6 +34,7 @@ class Candidate:
     status: str = ""
     dest_paths: list[str] = field(default_factory=list)
     note: str = ""
+    hold: str = ""                # why this must not be uploaded yet (e.g. not verified on the platform)
 
     @property
     def key(self) -> str:
