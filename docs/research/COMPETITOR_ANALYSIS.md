@@ -78,8 +78,8 @@ Researched 3 December 2026 from each product's own pages, repositories and store
 | Idea | Seen in | Fit for SolutionSync |
 |---|---|---|
 | A generated README with counts per platform and section | SolveBase, RiSYNC, CodeVault | **High.** Could be written in the same verified, quota-counted commit flow. Needs a decision: it is a file SolutionSync would *modify*, which it never does today. |
-| Destination path preview per platform | SolveBase site | **High, cheap.** The dashboard's solution details already show paths; the setup checklist could show one example per platform. |
-| Codeforces support | SolveBase, RiSYNC, CodeSync | **High.** The only one with an official API for your own code; see [platform research](../platforms/PLATFORM_EXPANSION_RESEARCH.md). |
+| Destination path preview per platform | SolveBase site | **Built.** The setup checklist shows one example path per platform before the first upload. |
+| Codeforces support | SolveBase, RiSYNC, CodeSync | **Built.** The only one with an official API for your own code; see the [Codeforces guide](../platforms/CODEFORCES.md). |
 | A companion "save to SolutionSync" browser button | All extensions | **Medium, separate decision.** Would reach LeetCode-style sites by saving the page you choose into the local inbox; SolutionSync itself still never logs in. |
 | Folders by difficulty | SolveBase, RiSYNC, CodeVault | **Low.** HackerRank's export has no difficulty; the existing layout is established in your repositories. |
 
