@@ -107,6 +107,34 @@ It works whether or not the dashboard is open.
 with `"daily_limit"` in `config.json`. Allowed: 0 (no new uploads) to the safety maximum, 20 by
 default. Changing it never resets today's count or re-uploads anything.
 
+## The generated README
+
+Off by default. Set `"readme": {"enabled": true}` in `config.json` and, after a live run
+(`uploads_enabled` is `true`, not a dry run), each solution repository gets a short section in
+its `README.md` with the number of solutions and files per top folder (a language or a
+section), a total, and a "Last updated" date in Manila time.
+
+- **Only your own text is safe, and it is never touched.** SolutionSync writes only between
+  `<!-- solsync:start -->` and `<!-- solsync:end -->`. Everything outside the markers stays
+  byte for byte as you wrote it. With no `README.md`, one is created holding just the markers.
+  With a README that has no markers, the section is appended at the end. Move the markers
+  wherever you like afterwards.
+- **If the markers look wrong** (more than one pair, a missing end marker, or in the wrong
+  order), or the file is not UTF-8 text, or you have uncommitted changes to `README.md`, the
+  file is left alone and one warning is written to the activity log.
+- **Counts come from GitHub.** They are read from the branch on GitHub after the run's uploads
+  are verified, and only when your local branch and GitHub agree. A solution is a folder
+  two levels down (`Python/Bob/`); files in the repository root and in hidden folders are not
+  counted.
+- **It is a separate commit, `docs: update solution counts in readme`, and it does not use the
+  daily limit.** Putting it in the same commit as an upload would count files before GitHub
+  has confirmed them, and a README is not a solution, so it should not take a slot away from
+  one. It is committed with `git commit --only -- README.md`, pushed, and checked on GitHub like
+  an upload. If the push fails, the commit is kept and pushed on the next live run.
+- **No change, no commit.** If the numbers are the same, nothing is written, even on a new day;
+  the date shows when the numbers last changed.
+- **Dry runs and `uploads_enabled: false` never change the repository.**
+
 ## Status names
 
 The engine's statuses, shown by `run`, `status` and the dashboard's solution details:

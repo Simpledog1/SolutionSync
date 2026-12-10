@@ -2,7 +2,8 @@
 
 Rules enforced here:
   - never force-push, reset, clean, stash, rebase or merge anything but a fast-forward
-  - only ever stage/commit the exact new files we created (`git commit --only`)
+  - only ever stage/commit the exact new files we created (`git commit --only`); the one
+    exception is the marker section of README.md (solsync/readme.py)
   - refuse to push if the branch has commits that are not ours
   - an upload counts only after `git ls-remote` shows our commit on GitHub
 """
@@ -154,6 +155,18 @@ def commit_new_files(repo: Path, paths: list[str], message: str) -> str:
     pairs = sorted(zip(parts[0::2], parts[1::2]))
     if pairs != sorted(("A", p) for p in paths):
         raise GitError(f"commit {sha[:7]} contains unexpected changes: {pairs}")
+    return sha
+
+
+def commit_file(repo: Path, rel: str, message: str, added: bool) -> str:
+    """Commit exactly one file (already written to disk): new if `added`, else modified."""
+    git(repo, "add", "--", rel)
+    git(repo, "commit", "--quiet", "--only", "-m", message, "--", rel)
+    sha = git(repo, "rev-parse", "HEAD")
+    changed = git(repo, "diff-tree", "--no-commit-id", "--name-status", "-r", "-z", "--root", sha)
+    parts = [p for p in changed.split("\0") if p]
+    if parts != ["A" if added else "M", rel]:
+        raise GitError(f"commit {sha[:7]} contains unexpected changes: {parts}")
     return sha
 
 
