@@ -83,6 +83,8 @@ class Config:
     inbox_folder: Path = Path("inbox/solutions")
     max_daily_limit: int = 20
     theme: str = "harbor"
+    # Generated README section in each solution repository (docs/CONFIGURATION.md). Off by default.
+    readme_enabled: bool = False
     # Multi-device mode (docs/MULTI_DEVICE_SETUP.md). Empty url = this device works alone, as before.
     shared_url: str = ""
     shared_key: str = ""
@@ -208,6 +210,7 @@ def load_config(path: Path | None = None, root: Path | None = None) -> Config:
         codeforces_handle=str(cf.get("handle") or "").strip(),
         codeforces_credential_target=str(cf.get("credential_target") or "SolutionSync-Codeforces"),
         # cosmetic only: a missing or unknown value falls back instead of stopping the engine
+        readme_enabled=(raw.get("readme") or {}).get("enabled") is True,
         theme=raw.get("theme") if raw.get("theme") in THEMES else DEFAULT_THEME,
         shared_url=str(sh.get("url") or "").rstrip("/"),
         shared_key=str(sh.get("key") or ""),

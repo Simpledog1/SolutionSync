@@ -7,7 +7,7 @@ import os
 import uuid
 from dataclasses import dataclass, field
 
-from . import gitsync, platforms
+from . import gitsync, platforms, readme
 from .config import Config, RepoConfig, manila_day, manila_now
 from .ledger import Ledger, is_due, retry_after
 from .lock import AlreadyRunning, RunLock
@@ -100,7 +100,7 @@ def push_pending(cfg: Config, repo: RepoConfig, ledger: Ledger, today: str) -> l
     """Push our committed-but-unpushed batches. Returns problems (empty = fine)."""
     pending = [b for b in ledger.open_batches(repo.platform) if b["status"] == "committed"]
     ahead, behind = gitsync.ahead_behind(repo.path, repo.branch)
-    ours = {b["commit_sha"] for b in pending}
+    ours = {b["commit_sha"] for b in pending} | readme.pending_commits(ledger, repo.platform)
     if not ahead:
         return []
     if not set(ahead) <= ours:
@@ -379,6 +379,7 @@ def _work(cfg: Config, live: bool, today: str, summary: dict, ledger: Ledger,
         s.user_changes = gitsync.user_changes(repo.path)
         try:
             if live:
+                readme.retry_pending(repo, ledger, op)
                 s.problems += reconcile(cfg, repo, ledger, today)
             s.remote_files, _ = gitsync.remote_files(repo.path, repo.remote_url, repo.branch,
                                                      may_fetch=live)
@@ -471,6 +472,10 @@ def _work(cfg: Config, live: bool, today: str, summary: dict, ledger: Ledger,
                      "result": c.status if live else "would upload",
                      "git": ("git add -- <files>; git commit --only -- <files>; "
                              f"git push origin {repo.branch}; verify with git ls-remote")})
+    # 6. README section: its own commit after verified uploads; no quota (docs/USAGE.md).
+    for p in st:
+        if live and cfg.readme_enabled and st[p].repo_ok:
+            readme.sync_readme(cfg, cfg.repos[p], ledger, today, live, op)
     # Scans record what they found too (statuses only; no repo changes, no quota).
     for p in st:
         for c in st[p].candidates:

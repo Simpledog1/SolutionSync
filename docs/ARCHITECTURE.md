@@ -36,6 +36,12 @@ SolutionSync/
 - **Commits use `git commit --only -- <new files>`.** Anything you staged yourself stays staged
   and out of the commit. The commit is then checked to contain exactly the new files (all
   "added").
+- **The README section is the one file SolutionSync modifies, in its own commit.** With
+  `readme.enabled`, a live run ends by writing counts between two marker comments in
+  `README.md` (`readme.py`). The counts come from the fetched GitHub branch, so the commit
+  follows the verified uploads and uses no quota. Only the file's marker section changes, the
+  commit is checked to contain exactly that one file, and nothing is committed when the counts
+  are unchanged. An unpushed README commit is remembered in the ledger and retried.
 - **Truth comes from GitHub, not the ledger.** "Uploaded" means `git ls-remote` shows a
   commit that contains ours. On restart, unfinished batches are checked against GitHub before
   anything is retried, which covers "pushed, but crashed before saving".

@@ -24,6 +24,7 @@ change. It never contains passwords or tokens.
 | `exercism.credential_target` | Credential Manager entry holding your Exercism token | `SolutionSync-Exercism` | Any name you stored with `cmdkey` | `config.json` |
 | `exercism.api_base` | Exercism API address; leave as is | `https://api.exercism.org` | | `config.json` |
 | `hackerrank.inbox` | Folder for your HackerRank export (relative to the SolutionSync folder, or a full path) | `inbox/hackerrank` | A folder path | `config.json` |
+| `readme.enabled` | Keep a generated totals section in each solution repository's `README.md` ([details](USAGE.md#the-generated-readme)) | `false` | `true` / `false`; anything but `true` means off | `config.json` |
 | `theme` | Dashboard colors | `harbor` | `harbor`, `midnight`, `paper`, `forest`; anything else means `harbor` | Dashboard → Settings → Theme |
 | `shared.url`, `shared.key` | Optional multi-device mode: your Supabase project address and its publishable key. While set, the daily limit is the shared one | not set | An `https://` address and the publishable/anon key, never the secret key | `config.json` ([guide](MULTI_DEVICE_SETUP.md)) |
 
